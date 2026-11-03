@@ -97,6 +97,7 @@ interface AppActions {
   removeLinkedAccount: (id: string) => void;
   addPaymentMethod: (method: Pick<PaymentMethod, 'kind' | 'label' | 'accountId' | 'provider' | 'last4'>) => void;
   removePaymentMethod: (id: string) => void;
+  removeAccountPaymentMethods: (accountId: string) => void;
   reset: () => void;
 }
 
@@ -209,6 +210,8 @@ export const useAppStore = create<AppStore>()(
         })),
       removePaymentMethod: (id) =>
         set((state) => ({ paymentMethods: state.paymentMethods.filter((method) => method.id !== id) })),
+      removeAccountPaymentMethods: (accountId) =>
+        set((state) => ({ paymentMethods: state.paymentMethods.filter((method) => method.accountId !== accountId) })),
       reset: () => set(defaultData),
     }),
     {

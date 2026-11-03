@@ -1,9 +1,11 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,50 +14,176 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppStore, type LinkedAccount, type LinkedAccountKind } from '@/stores/appStore';
+import { useAppStore } from '@/stores/appStore';
 import { useColors } from '@/hooks/useColors';
+import { useLinkedAccounts, type BankAccount } from '@/hooks/useLinkedAccounts';
 import { useLocalization } from '@/localization';
-
-const KIND_ICONS: Record<LinkedAccountKind, React.ComponentProps<typeof Feather>['name']> = {
-  checking: 'credit-card',
-  savings: 'archive',
-  credit: 'credit-card',
-  investment: 'trending-up',
-  other: 'briefcase',
-};
 
 export default function LinkedAccountsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const linkedAccounts = useAppStore((state) => state.linkedAccounts);
+  const accountsQuery = useLinkedAccounts();
+  const linkedAccounts = accountsQuery.data ?? [];
+  const { removeAccount } = accountsQuery;
   const paymentMethods = useAppStore((state) => state.paymentMethods);
-  const removeLinkedAccount = useAppStore((state) => state.removeLinkedAccount);
+  const removeAccountPaymentMethods = useAppStore((state) => state.removeAccountPaymentMethods);
   const { t, isRTL } = useLocalization();
   const textAlign = isRTL ? 'right' : 'left';
   const topPad = Platform.OS === 'web' ? insets.top + 67 : insets.top;
   const bottomPad = Platform.OS === 'web' ? 34 : insets.bottom;
+  const removingId = removeAccount.isPending ? removeAccount.variables : undefined;
 
-  const kindLabel = (kind: LinkedAccountKind) => t(`accounts.kind.${kind}`);
+  const showError = (message: string) => {
+    if (Platform.OS === 'web') window.alert(message);
+    else Alert.alert(t('accounts.errorTitle'), message);
+  };
 
-  const confirmRemove = (account: LinkedAccount) => {
-    const linkedMethods = paymentMethods.filter((method) => method.accountId === account.id).length;
+  const confirmRemove = (account: BankAccount) => {
+    const linkedMethods = paymentMethods.filter((method) => method.accountId === account.accountId).length;
     const message = linkedMethods
       ? t('accounts.removeMessageWithMethods', { count: linkedMethods })
       : t('accounts.removeMessage');
-    const remove = () => removeLinkedAccount(account.id);
+    const remove = async () => {
+      try {
+        await removeAccount.mutateAsync(account.accountId);
+        removeAccountPaymentMethods(account.accountId);
+      } catch {
+        showError(t('accounts.removeError'));
+      }
+    };
 
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`${t('accounts.removeTitle')}\n\n${message}`)) {
-        remove();
+        void remove();
       }
       return;
     }
 
     Alert.alert(t('accounts.removeTitle'), message, [
       { text: t('common.cancel'), style: 'cancel' },
-      { text: t('accounts.remove'), style: 'destructive', onPress: remove },
+      { text: t('accounts.remove'), style: 'destructive', onPress: () => void remove() },
     ]);
+  };
+
+  const renderBody = () => {
+    if (accountsQuery.isPending) {
+      return (
+        <View style={styles.stateBox}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      );
+    }
+
+    if (accountsQuery.isError && !accountsQuery.data) {
+      return (
+        <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.secondary }]}>
+            <Feather name="wifi-off" size={25} color={colors.destructive} />
+          </View>
+          <Text style={[styles.emptyText, { color: colors.mutedForeground, textAlign: 'center' }]}>{t('accounts.loadError')}</Text>
+          <Pressable
+            style={[styles.primaryButton, { backgroundColor: colors.primary }]}
+            onPress={() => void accountsQuery.refetch()}
+            accessibilityRole="button"
+            testID="linked-accounts-retry"
+          >
+            <Feather name="refresh-cw" size={17} color={colors.primaryForeground} />
+            <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>{t('common.retry')}</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (linkedAccounts.length === 0) {
+      return (
+        <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.emptyIcon, { backgroundColor: colors.secondary }]}>
+            <Feather name="layers" size={25} color={colors.primary} />
+          </View>
+          <Text style={[styles.emptyTitle, { color: colors.foreground, textAlign: 'center' }]}>{t('accounts.emptyTitle')}</Text>
+          <Text style={[styles.emptyText, { color: colors.mutedForeground, textAlign: 'center' }]}>{t('accounts.emptyMessage')}</Text>
+          <Pressable
+            style={[styles.primaryButton, { backgroundColor: colors.primary }]}
+            onPress={() => router.push('/add-linked-account')}
+            accessibilityRole="button"
+            testID="linked-accounts-empty-add"
+          >
+            <Feather name="plus" size={18} color={colors.primaryForeground} />
+            <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>{t('accounts.add')}</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.accountList}>
+        <Text style={[styles.listCaption, { color: colors.mutedForeground, textAlign }]}>
+          {t('accounts.linkedCount', { count: linkedAccounts.length })}
+        </Text>
+        {linkedAccounts.map((account) => {
+          const removing = removingId === account.accountId;
+          return (
+            <View
+              key={account.id}
+              style={[styles.accountCard, { backgroundColor: colors.card, borderColor: account.primary ? colors.primary : colors.border }]}
+            >
+              <View style={styles.accountTop}>
+                <View style={[styles.accountIcon, { backgroundColor: colors.secondary }]}>
+                  <Feather name="briefcase" size={20} color={colors.primary} />
+                </View>
+                <View style={styles.accountInfo}>
+                  <Text style={[styles.accountInstitution, { color: colors.foreground, textAlign }]} numberOfLines={1}>
+                    {account.bankName}
+                  </Text>
+                  <Text style={[styles.accountLabel, { color: colors.mutedForeground, textAlign, writingDirection: 'ltr' }]} numberOfLines={1}>
+                    {account.accountId}
+                  </Text>
+                </View>
+                <Pressable
+                  style={[styles.removeButton, removeAccount.isPending && styles.disabled]}
+                  onPress={() => confirmRemove(account)}
+                  disabled={removeAccount.isPending}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('accounts.removeAccount', { label: account.bankName })}
+                  testID={`remove-linked-account-${account.accountId}`}
+                >
+                  {removing ? (
+                    <ActivityIndicator size="small" color={colors.destructive} />
+                  ) : (
+                    <Feather name="trash-2" size={18} color={colors.destructive} />
+                  )}
+                </Pressable>
+              </View>
+              <View style={[styles.accountMeta, { borderTopColor: colors.border }]}>
+                {account.primary ? (
+                  <View style={[styles.kindPill, { backgroundColor: colors.primary }]}>
+                    <Text style={[styles.kindText, { color: colors.primaryForeground }]}>{t('accounts.primary')}</Text>
+                  </View>
+                ) : null}
+                <View style={[styles.kindPill, { backgroundColor: colors.secondary }]}>
+                  <Text style={[styles.kindText, { color: colors.secondaryForeground }]}>{account.currency}</Text>
+                </View>
+                {account.iban ? (
+                  <Text style={[styles.last4, { color: colors.mutedForeground }]}>
+                    {t('accounts.endsIn', { last4: account.iban.slice(-4) })}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+        <Pressable
+          style={[styles.secondaryAddButton, { borderColor: colors.border }]}
+          onPress={() => router.push('/add-linked-account')}
+          accessibilityRole="button"
+          testID="linked-accounts-add-another"
+        >
+          <Feather name="plus" size={17} color={colors.primary} />
+          <Text style={[styles.secondaryAddText, { color: colors.primary }]}>{t('accounts.addAnother')}</Text>
+        </Pressable>
+      </View>
+    );
   };
 
   return (
@@ -86,86 +214,20 @@ export default function LinkedAccountsScreen() {
         style={styles.scroll}
         contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 28 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={accountsQuery.isRefetching && !removeAccount.isPending}
+            onRefresh={() => void accountsQuery.refetch()}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.intro}>
           <Text style={[styles.heading, { color: colors.foreground, textAlign }]}>{t('accounts.heading')}</Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground, textAlign }]}>{t('accounts.subtitle')}</Text>
         </View>
 
-        {linkedAccounts.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.secondary }]}>
-              <Feather name="layers" size={25} color={colors.primary} />
-            </View>
-            <Text style={[styles.emptyTitle, { color: colors.foreground, textAlign: 'center' }]}>{t('accounts.emptyTitle')}</Text>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground, textAlign: 'center' }]}>{t('accounts.emptyMessage')}</Text>
-            <Pressable
-              style={[styles.primaryButton, { backgroundColor: colors.primary }]}
-              onPress={() => router.push('/add-linked-account')}
-              accessibilityRole="button"
-              testID="linked-accounts-empty-add"
-            >
-              <Feather name="plus" size={18} color={colors.primaryForeground} />
-              <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>{t('accounts.add')}</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={styles.accountList}>
-            <Text style={[styles.listCaption, { color: colors.mutedForeground, textAlign }]}>
-              {t('accounts.linkedCount', { count: linkedAccounts.length })}
-            </Text>
-            {linkedAccounts.map((account) => (
-              <View
-                key={account.id}
-                style={[styles.accountCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-              >
-                <View style={styles.accountTop}>
-                  <View style={[styles.accountIcon, { backgroundColor: colors.secondary }]}>
-                    <Feather name={KIND_ICONS[account.kind]} size={20} color={colors.primary} />
-                  </View>
-                  <View style={styles.accountInfo}>
-                    <Text style={[styles.accountInstitution, { color: colors.foreground, textAlign }]} numberOfLines={1}>
-                      {account.institution}
-                    </Text>
-                    <Text style={[styles.accountLabel, { color: colors.mutedForeground, textAlign }]} numberOfLines={1}>
-                      {account.label}
-                    </Text>
-                  </View>
-                  <Pressable
-                    style={styles.removeButton}
-                    onPress={() => confirmRemove(account)}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('accounts.removeAccount', { label: account.label })}
-                    testID={`remove-linked-account-${account.id}`}
-                  >
-                    <Feather name="trash-2" size={18} color={colors.destructive} />
-                  </Pressable>
-                </View>
-                <View style={[styles.accountMeta, { borderTopColor: colors.border }]}>
-                  <View style={[styles.kindPill, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.kindText, { color: colors.secondaryForeground }]}>{kindLabel(account.kind)}</Text>
-                  </View>
-                  <View style={[styles.sourcePill, { backgroundColor: colors.muted }]}>
-                    <Feather name="edit-3" size={11} color={colors.mutedForeground} />
-                    <Text style={[styles.sourceText, { color: colors.mutedForeground }]}>{t('accounts.manualSource')}</Text>
-                  </View>
-                  {account.last4 ? (
-                    <Text style={[styles.last4, { color: colors.mutedForeground }]}>{t('accounts.endsIn', { last4: account.last4 })}</Text>
-                  ) : null}
-                </View>
-              </View>
-            ))}
-            <Pressable
-              style={[styles.secondaryAddButton, { borderColor: colors.border }]}
-              onPress={() => router.push('/add-linked-account')}
-              accessibilityRole="button"
-              testID="linked-accounts-add-another"
-            >
-              <Feather name="plus" size={17} color={colors.primary} />
-              <Text style={[styles.secondaryAddText, { color: colors.primary }]}>{t('accounts.addAnother')}</Text>
-            </Pressable>
-          </View>
-        )}
+        {renderBody()}
 
         <View style={[styles.privacyNote, { backgroundColor: colors.secondary }]}>
           <Feather name="shield" size={16} color={colors.primary} />
@@ -193,6 +255,7 @@ const styles = StyleSheet.create({
   intro: { gap: 7 },
   heading: { fontSize: 24, lineHeight: 30, fontFamily: 'Inter_700Bold' },
   subtitle: { fontSize: 14, lineHeight: 21, fontFamily: 'Inter_400Regular' },
+  stateBox: { paddingVertical: 48, alignItems: 'center', justifyContent: 'center' },
   emptyCard: {
     alignItems: 'center',
     borderWidth: 1,
@@ -223,11 +286,10 @@ const styles = StyleSheet.create({
   accountInstitution: { fontSize: 15, fontFamily: 'Inter_600SemiBold' },
   accountLabel: { fontSize: 13, fontFamily: 'Inter_400Regular' },
   removeButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.5 },
   accountMeta: { minHeight: 47, borderTopWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   kindPill: { borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 },
   kindText: { fontSize: 11, fontFamily: 'Inter_500Medium' },
-  sourcePill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  sourceText: { fontSize: 10, fontFamily: 'Inter_500Medium' },
   last4: { fontSize: 12, fontFamily: 'Inter_500Medium', marginLeft: 'auto' },
   secondaryAddButton: {
     minHeight: 50,

@@ -7,6 +7,7 @@ import { Feather } from '@expo/vector-icons';
 
 import { useAppStore } from '@/stores/appStore';
 import { useColors } from '@/hooks/useColors';
+import { useLinkedAccounts } from '@/hooks/useLinkedAccounts';
 import { useLocalization } from '@/localization';
 
 export default function PaymentMethodsScreen() {
@@ -14,7 +15,7 @@ export default function PaymentMethodsScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const paymentMethods = useAppStore((state) => state.paymentMethods);
-  const linkedAccounts = useAppStore((state) => state.linkedAccounts);
+  const linkedAccounts = useLinkedAccounts().data ?? [];
   const removePaymentMethod = useAppStore((state) => state.removePaymentMethod);
   const { t, isRTL } = useLocalization();
   const textAlign = isRTL ? 'right' : 'left';
@@ -44,15 +45,15 @@ export default function PaymentMethodsScreen() {
 
   const renderDetails = (method: (typeof paymentMethods)[number]) => {
     if (method.kind === 'account') {
-      const account = linkedAccounts.find((item) => item.id === method.accountId);
+      const account = linkedAccounts.find((item) => item.accountId === method.accountId);
       return (
         <>
           <Text style={[styles.methodName, { color: colors.foreground, textAlign }]} numberOfLines={1}>
-            {account?.label ?? method.label}
+            {account?.bankName ?? method.provider ?? method.label}
           </Text>
           <Text style={[styles.methodMeta, { color: colors.mutedForeground, textAlign }]} numberOfLines={1}>
-            {account?.institution ?? method.provider}
-            {(account?.last4 ?? method.last4) ? ` · ${t('payments.endingIn', { last4: account?.last4 ?? method.last4 ?? '' })}` : ''}
+            {account?.accountId ?? method.label}
+            {method.last4 ? ` · ${t('payments.endingIn', { last4: method.last4 })}` : ''}
           </Text>
         </>
       );

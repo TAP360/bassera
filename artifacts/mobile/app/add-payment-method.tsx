@@ -9,6 +9,7 @@ import { Feather } from '@expo/vector-icons';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useAppStore, type PaymentMethodKind } from '@/stores/appStore';
 import { useColors } from '@/hooks/useColors';
+import { useLinkedAccounts } from '@/hooks/useLinkedAccounts';
 import { useLocalization } from '@/localization';
 
 const methodKinds: PaymentMethodKind[] = ['account', 'card', 'wallet'];
@@ -17,7 +18,7 @@ export default function AddPaymentMethodScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const linkedAccounts = useAppStore((state) => state.linkedAccounts);
+  const linkedAccounts = useLinkedAccounts().data ?? [];
   const addPaymentMethod = useAppStore((state) => state.addPaymentMethod);
   const { t, isRTL } = useLocalization();
   const textAlign: 'right' | 'left' = isRTL ? 'right' : 'left';
@@ -37,17 +38,17 @@ export default function AddPaymentMethodScreen() {
 
   const save = () => {
     if (kind === 'account') {
-      const account = linkedAccounts.find((item) => item.id === selectedAccountId);
+      const account = linkedAccounts.find((item) => item.accountId === selectedAccountId);
       if (!account) {
         setError(t(linkedAccounts.length ? 'payments.chooseAccountError' : 'payments.noAccountsError'));
         return;
       }
       addPaymentMethod({
         kind,
-        label: account.label,
-        accountId: account.id,
-        provider: account.institution,
-        last4: account.last4,
+        label: account.accountId,
+        accountId: account.accountId,
+        provider: account.bankName,
+        last4: account.iban.slice(-4),
       });
     } else {
       if (!label.trim()) {
@@ -147,7 +148,7 @@ export default function AddPaymentMethodScreen() {
             {linkedAccounts.length ? (
               <View style={[styles.accountList, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 {linkedAccounts.map((account, index) => {
-                  const selected = selectedAccountId === account.id;
+                  const selected = selectedAccountId === account.accountId;
                   return (
                     <Pressable
                       key={account.id}
@@ -156,20 +157,20 @@ export default function AddPaymentMethodScreen() {
                         index < linkedAccounts.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
                       ]}
                       onPress={() => {
-                        setSelectedAccountId(account.id);
+                        setSelectedAccountId(account.accountId);
                         setError('');
                       }}
                       accessibilityRole="radio"
                       accessibilityState={{ selected }}
-                      testID={`payment-account-${account.id}`}
+                      testID={`payment-account-${account.accountId}`}
                     >
                       <View style={[styles.accountIcon, { backgroundColor: colors.secondary }]}>
                         <Feather name="briefcase" size={17} color={colors.primary} />
                       </View>
                       <View style={styles.accountCopy}>
-                        <Text style={[styles.accountName, { color: colors.foreground, textAlign }]} numberOfLines={1}>{account.label}</Text>
+                        <Text style={[styles.accountName, { color: colors.foreground, textAlign }]} numberOfLines={1}>{account.bankName}</Text>
                         <Text style={[styles.accountMeta, { color: colors.mutedForeground, textAlign }]} numberOfLines={1}>
-                          {account.institution}{account.last4 ? ` · ${t('payments.endingIn', { last4: account.last4 })}` : ''}
+                          {account.accountId}{account.iban ? ` · ${t('payments.endingIn', { last4: account.iban.slice(-4) })}` : ''}
                         </Text>
                       </View>
                       <Feather

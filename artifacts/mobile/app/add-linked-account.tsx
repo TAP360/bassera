@@ -14,61 +14,76 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppStore, type LinkedAccountKind } from '@/stores/appStore';
+import { OptionPicker } from '@/components/OptionPicker';
 import { useColors } from '@/hooks/useColors';
+import {
+  isAccountAlreadyLinked,
+  isValidIban,
+  normalizeIban,
+  useLinkedAccounts,
+} from '@/hooks/useLinkedAccounts';
 import { useLocalization } from '@/localization';
+import { CURRENCIES, type CurrencyCode } from '@/stores/preferencesStore';
+import { usePreferences } from '@/hooks/usePreferences';
 
-const ACCOUNT_KINDS: LinkedAccountKind[] = ['checking', 'savings', 'credit', 'investment', 'other'];
 type AddMode = 'manual' | 'openBanking';
 
 export default function AddLinkedAccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const addLinkedAccount = useAppStore((state) => state.addLinkedAccount);
+  const { addAccount } = useLinkedAccounts(false);
+  const preferredCurrency = usePreferences().currency;
   const { t, isRTL } = useLocalization();
   const textAlign = isRTL ? 'right' : 'left';
   const [mode, setMode] = useState<AddMode>('manual');
-  const [institution, setInstitution] = useState('');
-  const [label, setLabel] = useState('');
-  const [kind, setKind] = useState<LinkedAccountKind>('checking');
-  const [last4, setLast4] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [bankName, setBankName] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [iban, setIban] = useState('');
+  const [currency, setCurrency] = useState<CurrencyCode>(preferredCurrency);
+  const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
+  const saving = addAccount.isPending;
   const topPad = Platform.OS === 'web' ? insets.top + 67 : insets.top;
   const bottomPad = Platform.OS === 'web' ? 34 : insets.bottom;
 
-  const saveAccount = () => {
-    const showValidation = (message: string) => {
+  const saveAccount = async () => {
+    const showMessage = (title: string, message: string) => {
       if (Platform.OS === 'web') window.alert(message);
-      else Alert.alert(t('accounts.validationTitle'), message);
+      else Alert.alert(title, message);
     };
-    if (!institution.trim()) {
-      showValidation(t('accounts.institutionRequired'));
+    const showValidation = (message: string) => showMessage(t('accounts.validationTitle'), message);
+    if (!bankName.trim()) {
+      showValidation(t('accounts.bankNameRequired'));
       return;
     }
-    if (!label.trim()) {
-      showValidation(t('accounts.labelRequired'));
+    if (!accountId.trim()) {
+      showValidation(t('accounts.accountIdRequired'));
       return;
     }
-    if (last4 && !/^\d{4}$/.test(last4)) {
-      showValidation(t('accounts.last4Invalid'));
+    if (!isValidIban(iban)) {
+      showValidation(t('accounts.ibanInvalid'));
       return;
     }
-    setSaving(true);
+    const normalizedIban = normalizeIban(iban);
     try {
-      addLinkedAccount({
-        institution: institution.trim(),
-        label: label.trim(),
-        kind,
-        ...(last4 ? { last4 } : {}),
+      await addAccount.mutateAsync({
+        bankName,
+        accountId,
+        iban: normalizedIban,
+        currency,
+        country: normalizedIban.slice(0, 2),
       });
       router.back();
-    } finally {
-      setSaving(false);
+    } catch (error) {
+      showMessage(
+        t('accounts.errorTitle'),
+        isAccountAlreadyLinked(error) ? t('accounts.alreadyLinked') : t('accounts.saveError'),
+      );
     }
   };
 
-  const handleLast4 = (value: string) => setLast4(value.replace(/\D/g, '').slice(0, 4));
+  const formatIban = (value: string) =>
+    normalizeIban(value).replace(/[^A-Z0-9]/g, '').slice(0, 34).replace(/(.{4})(?=.)/g, '$1 ');
 
   return (
     <KeyboardAvoidingView
@@ -129,75 +144,62 @@ export default function AddLinkedAccountScreen() {
           <>
             <View style={[styles.formCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.field}>
-                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.institution')}</Text>
+                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.bankName')}</Text>
                 <TextInput
                   style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, textAlign, writingDirection: isRTL ? 'rtl' : 'ltr' }]}
-                  value={institution}
-                  onChangeText={setInstitution}
-                  placeholder={t('accounts.institutionPlaceholder')}
+                  value={bankName}
+                  onChangeText={setBankName}
+                  placeholder={t('accounts.bankNamePlaceholder')}
                   placeholderTextColor={colors.mutedForeground}
                   autoCapitalize="words"
                   returnKeyType="next"
-                  accessibilityLabel={t('accounts.institution')}
-                  testID="linked-account-institution"
+                  accessibilityLabel={t('accounts.bankName')}
+                  testID="linked-account-bank-name"
                 />
               </View>
               <View style={styles.field}>
-                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.accountLabel')}</Text>
+                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.accountId')}</Text>
                 <TextInput
-                  style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, textAlign, writingDirection: isRTL ? 'rtl' : 'ltr' }]}
-                  value={label}
-                  onChangeText={setLabel}
-                  placeholder={t('accounts.accountLabelPlaceholder')}
+                  style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, textAlign: isRTL ? 'right' : 'left', writingDirection: 'ltr' }]}
+                  value={accountId}
+                  onChangeText={setAccountId}
+                  placeholder="NBE-2003948812"
                   placeholderTextColor={colors.mutedForeground}
-                  autoCapitalize="sentences"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
                   returnKeyType="next"
-                  accessibilityLabel={t('accounts.accountLabel')}
-                  testID="linked-account-label"
+                  accessibilityLabel={t('accounts.accountId')}
+                  testID="linked-account-account-id"
                 />
               </View>
-
               <View style={styles.field}>
-                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.accountKind')}</Text>
-                <View style={styles.kindGrid}>
-                  {ACCOUNT_KINDS.map((option) => {
-                    const selected = kind === option;
-                    return (
-                      <Pressable
-                        key={option}
-                        style={[
-                          styles.kindOption,
-                          { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.secondary : colors.background },
-                        ]}
-                        onPress={() => setKind(option)}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected }}
-                        testID={`linked-account-kind-${option}`}
-                      >
-                        <Text style={[styles.kindOptionText, { color: selected ? colors.primary : colors.foreground, textAlign }]}>
-                          {t(`accounts.kind.${option}`)}
-                        </Text>
-                        {selected ? <Feather name="check" size={15} color={colors.primary} /> : null}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <View style={styles.field}>
-                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.last4')}</Text>
+                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.iban')}</Text>
                 <TextInput
-                  style={[styles.input, styles.last4Input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, writingDirection: 'ltr' }]}
-                  value={last4}
-                  onChangeText={handleLast4}
-                  placeholder="••••"
+                  style={[styles.input, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background, textAlign: isRTL ? 'right' : 'left', writingDirection: 'ltr' }]}
+                  value={iban}
+                  onChangeText={(value) => setIban(formatIban(value))}
+                  placeholder="EG80 0003 0001 0000 0002 0039 4881 2"
                   placeholderTextColor={colors.mutedForeground}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  accessibilityLabel={t('accounts.last4')}
-                  testID="linked-account-last4"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={42}
+                  accessibilityLabel={t('accounts.iban')}
+                  testID="linked-account-iban"
                 />
-                <Text style={[styles.helperText, { color: colors.mutedForeground, textAlign }]}>{t('accounts.last4Help')}</Text>
+                <Text style={[styles.helperText, { color: colors.mutedForeground, textAlign }]}>{t('accounts.ibanHelp')}</Text>
+              </View>
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: colors.foreground, textAlign }]}>{t('accounts.currency')}</Text>
+                <Pressable
+                  style={[styles.input, styles.selectInput, { borderColor: colors.border, backgroundColor: colors.background }]}
+                  onPress={() => setCurrencyPickerOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('accounts.currency')}
+                  testID="linked-account-currency"
+                >
+                  <Text style={[styles.selectText, { color: colors.foreground, textAlign }]}>{currency}</Text>
+                  <Feather name="chevron-down" size={18} color={colors.mutedForeground} />
+                </Pressable>
               </View>
             </View>
             <View style={[styles.safetyNote, { backgroundColor: colors.secondary }]}>
@@ -206,7 +208,7 @@ export default function AddLinkedAccountScreen() {
             </View>
             <Pressable
               style={[styles.saveButton, { backgroundColor: colors.primary }, saving && styles.disabled]}
-              onPress={saveAccount}
+              onPress={() => void saveAccount()}
               disabled={saving}
               accessibilityRole="button"
               testID="save-linked-account"
@@ -266,6 +268,14 @@ export default function AddLinkedAccountScreen() {
           </View>
         )}
       </ScrollView>
+      <OptionPicker
+        visible={currencyPickerOpen}
+        title={t('accounts.currency')}
+        options={CURRENCIES.map((code) => ({ value: code, label: code }))}
+        selected={currency}
+        onSelect={setCurrency}
+        onClose={() => setCurrencyPickerOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -302,20 +312,9 @@ const styles = StyleSheet.create({
   field: { gap: 8 },
   fieldLabel: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   input: { minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13, fontSize: 14, fontFamily: 'Inter_400Regular' },
-  last4Input: { width: 112, textAlign: 'center', letterSpacing: 4 },
+  selectInput: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  selectText: { flex: 1, fontSize: 14, fontFamily: 'Inter_500Medium' },
   helperText: { fontSize: 11, lineHeight: 16, fontFamily: 'Inter_400Regular' },
-  kindGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  kindOption: {
-    minHeight: 39,
-    borderWidth: 1,
-    borderRadius: 11,
-    paddingHorizontal: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  kindOptionText: { fontSize: 12, fontFamily: 'Inter_500Medium' },
   safetyNote: { borderRadius: 14, padding: 13, flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   safetyText: { flex: 1, fontSize: 12, lineHeight: 18, fontFamily: 'Inter_400Regular' },
   saveButton: {
