@@ -16,7 +16,11 @@
     },
     "android": {
       "package": "com.bassera.ai",
-      "backgroundColor": "#0B1026"
+      "backgroundColor": "#0B1026",
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
     },
     "web": {
       "favicon": "./assets/images/icon.png"
@@ -58,6 +62,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "239879c4-6517-43f4-9769-db51094d0245"
+      }
     }
   }
 }
