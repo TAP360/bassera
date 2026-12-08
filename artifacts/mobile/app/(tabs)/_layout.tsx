@@ -1,19 +1,18 @@
+import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { SymbolView } from 'expo-symbols';
-import { Feather } from '@expo/vector-icons';
-import React from 'react';
 import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
 import { useColors, useResolvedColorScheme } from '@/hooks/useColors';
 import { useLocalization } from '@/localization';
 
 export const unstable_settings = {
-  initialRouteName: 'index',
+  initialRouteName: 'home',
 };
 
 function AICoachIcon({ color }: { color: ColorValue }) {
@@ -56,7 +55,7 @@ function AICoachIcon({ color }: { color: ColorValue }) {
 function NativeTabLayout() {
   const { t, isRTL } = useLocalization();
   const tabs = [
-    { name: 'index', label: t('tabs.home'), icon: { default: 'house', selected: 'house.fill' } },
+    { name: 'home', label: t('tabs.home'), icon: { default: 'house', selected: 'house.fill' } },
     { name: 'coach', label: t('tabs.coach'), icon: { default: 'sparkles', selected: 'sparkles' } },
     { name: 'insights', label: t('tabs.insights'), icon: { default: 'chart.bar', selected: 'chart.bar.fill' } },
     { name: 'goals', label: t('tabs.goals'), icon: { default: 'target', selected: 'target' } },
@@ -67,7 +66,11 @@ function NativeTabLayout() {
   return (
     <NativeTabs>
       {orderedTabs.map((tab) => (
-        <NativeTabs.Trigger key={tab.name} name={tab.name}>
+        <NativeTabs.Trigger
+          key={tab.name}
+          name={tab.name}
+          disableAutomaticContentInsets={tab.name === 'home' || tab.name === 'profile'}
+        >
           <NativeTabs.Trigger.Icon sf={tab.icon} />
           <NativeTabs.Trigger.Label>{tab.label}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
@@ -84,10 +87,10 @@ function ClassicTabLayout() {
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   const { t, isRTL } = useLocalization();
-  const tabNames = ['index', 'coach', 'insights', 'goals', 'profile'] as const;
+  const tabNames = ['home', 'coach', 'insights', 'goals', 'profile'] as const;
   const orderedTabNames = isRTL ? [...tabNames].reverse() : tabNames;
   const titles = {
-    index: t('tabs.home'),
+    home: t('tabs.home'),
     coach: t('tabs.coach'),
     insights: t('tabs.insights'),
     goals: t('tabs.goals'),
@@ -96,6 +99,7 @@ function ClassicTabLayout() {
 
   return (
     <Tabs
+      initialRouteName="home"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.indigo,
@@ -133,7 +137,7 @@ function ClassicTabLayout() {
           options={{
             title: titles[name],
             tabBarIcon: ({ color }) => {
-              if (name === 'index') {
+              if (name === 'home') {
                 return isIOS ? (
                   <SymbolView name="house" tintColor={color} size={24} />
                 ) : (

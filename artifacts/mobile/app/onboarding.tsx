@@ -344,7 +344,7 @@ export default function OnboardingScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       completeOnboarding(null, result);
       await markSurveyComplete();
-      router.replace('/');
+      router.replace('/(tabs)/home');
     } finally {
       setFinishing(false);
     }

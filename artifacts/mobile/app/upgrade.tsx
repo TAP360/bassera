@@ -1,8 +1,9 @@
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
@@ -14,111 +15,139 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 
-import { useProfile } from "@/hooks/useProfile";
-import { useColors } from "@/hooks/useColors";
+import {
+  isPaymentRequiredError,
+  localizedText,
+  planColor,
+  useChangePlan,
+  usePlanCatalog,
+} from "@/hooks/useSubscription";
 import { useLocalization } from "@/localization";
+import type { CatalogPlan } from "@/types/subscription";
 
-const PLANS = [
-  {
-    id: "free",
-    name: "Free",
-    priceMonthly: 0,
-    priceYearly: 0,
-    color: "#64748B",
-    features: [
-      "Basic expense tracking",
-      "1 financial goal",
-      "Weekly EFI snapshot",
-      "Limited AI coach (5 msgs/day)",
-    ],
-    missing: [
-      "Unlimited AI coaching",
-      "Receipt scanning",
-      "Advanced insights",
-      "Behavioral analytics",
-    ],
-  },
-  {
-    id: "premium",
-    name: "Premium",
-    priceMonthly: 150,
-    priceYearly: 1440,
-    color: "#F37021",
-    badge: "Most Popular",
-    features: [
-      "Unlimited expense tracking",
-      "Up to 10 financial goals",
-      "Full EFI dashboard",
-      "Unlimited AI coach",
-      "Receipt scanning & OCR",
-      "Weekly behavioral report",
-    ],
-    missing: [
-      "1-on-1 human advisor",
-      "Custom investment portfolio",
-    ],
-  },
-  {
-    id: "premium_plus",
-    name: "Premium+",
-    priceMonthly: 400,
-    priceYearly: 3840,
-    color: "#92278F",
-    badge: "All-Inclusive",
-    features: [
-      "Everything in Premium",
-      "1-on-1 certified advisor",
-      "Custom investment portfolio",
-      "Unlimited financial goals",
-      "Priority support 24/7",
-      "Family account (up to 5)",
-      "Tax optimization hints",
-    ],
-    missing: [],
-  },
-];
+const BADGES: Record<string, string> = {
+  PREMIUM: "Most Popular",
+  PREMIUM_PLUS: "All-Inclusive",
+};
 
 export default function UpgradeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const colors = useColors();
-  const { profile } = useProfile();
-  const { t, isRTL } = useLocalization();
-  const [annual, setAnnual] = useState(false);
-  const [selected, setSelected] = useState<string>("premium");
+  const { t, isRTL, language } = useLocalization();
+  const catalog = usePlanCatalog();
+  const changePlan = useChangePlan();
+  const [selected, setSelected] = useState<string | null>(null);
 
   const topPad = Platform.OS === "web" ? insets.top + 67 : insets.top;
   const botPad = Platform.OS === "web" ? 24 : insets.bottom;
 
-  const selectedPlan = PLANS.find((p) => p.id === selected) ?? PLANS[1];
-  const price = annual ? selectedPlan.priceYearly : selectedPlan.priceMonthly;
-  const savings = annual && selectedPlan.priceMonthly > 0
-    ? Math.round((1 - selectedPlan.priceYearly / (selectedPlan.priceMonthly * 12)) * 100)
-    : 0;
+  const plans = [...(catalog.data?.plans ?? [])].sort(
+    (a, b) => a.tier - b.tier,
+  );
+  const currentCode =
+    catalog.data?.current?.code ??
+    plans.find((p) => p.change === "CURRENT")?.code;
+
+  // Preselect the cheapest upgrade, or the current plan when already at the top.
+  useEffect(() => {
+    if (selected || plans.length === 0) return;
+    const firstUpgrade = plans.find((p) => p.change === "UPGRADE");
+    setSelected(
+      (firstUpgrade ?? plans.find((p) => p.code === currentCode) ?? plans[0])
+        .code,
+    );
+  }, [plans, selected, currentCode]);
+
+  const selectedPlan = plans.find((p) => p.code === selected);
+  const nameOf = (plan: CatalogPlan) => localizedText(plan.name, language);
+  const formatPrice = (plan: CatalogPlan) =>
+    plan.price === 0
+      ? t("profile.free")
+      : `${plan.price.toLocaleString()} ${plan.currency}`;
+  const periodOf = (plan: CatalogPlan) =>
+    plan.period === "MONTH" ? t("upgrade.perMonth") : "";
+
+  const ctaLabel = (plan: CatalogPlan | undefined) => {
+    if (!plan) return t("upgrade.title");
+    if (plan.change === "CURRENT") return t("upgrade.currentPlan");
+    if (plan.change === "UPGRADE")
+      return t("upgrade.upgradeTo", { plan: nameOf(plan) });
+    return t("upgrade.switchTo", { plan: nameOf(plan) });
+  };
+
+  const submit = (plan: CatalogPlan) => {
+    changePlan.mutate(plan.code, {
+      onSuccess: (result) => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert(
+          t("upgrade.switched", {
+            plan: localizedText(result.plan.name, language),
+          }),
+          undefined,
+          [{ text: t("common.ok"), onPress: () => router.back() }],
+        );
+      },
+      onError: (error) => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        Alert.alert(
+          ctaLabel(plan),
+          isPaymentRequiredError(error)
+            ? t("upgrade.paymentRequired")
+            : t("upgrade.changeFailed"),
+        );
+      },
+    });
+  };
 
   const handleSubscribe = () => {
-    if (selected === "free") {
-      router.back();
+    if (
+      !selectedPlan ||
+      selectedPlan.change === "CURRENT" ||
+      changePlan.isPending
+    )
       return;
-    }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const isDowngrade = selectedPlan.change === "DOWNGRADE";
     Alert.alert(
-      t("upgrade.upgradeTo", { plan: t(selectedPlan.name) }),
-      `You'll be charged ${price.toLocaleString()} EGP ${annual ? t("upgrade.perYear") : t("upgrade.perMonth")}. Payment integration coming soon.`,
+      ctaLabel(selectedPlan),
+      isDowngrade
+        ? t("upgrade.confirmDowngrade", { plan: nameOf(selectedPlan) })
+        : t("upgrade.confirmUpgrade", {
+            plan: nameOf(selectedPlan),
+            price: `${formatPrice(selectedPlan)}${periodOf(selectedPlan)}`,
+          }),
       [
         { text: t("common.cancel"), style: "cancel" },
-        { text: t("common.ok"), onPress: () => router.back() },
-      ]
+        {
+          text: t("upgrade.confirm"),
+          style: isDowngrade ? "destructive" : "default",
+          onPress: () => submit(selectedPlan),
+        },
+      ],
     );
   };
 
+  const ctaDisabled =
+    !selectedPlan || selectedPlan.change === "CURRENT" || changePlan.isPending;
+
   return (
-    <View style={{ flex: 1, backgroundColor: "#0B1026", direction: isRTL ? "rtl" : "ltr" }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: "#0B1026",
+        direction: isRTL ? "rtl" : "ltr",
+      }}
+    >
       <LinearGradient
         colors={["#0B1026", "#1A0A30", "#0B1026"]}
         style={[styles.header, { paddingTop: topPad + 12 }]}
       >
-        <Pressable style={styles.closeBtn} onPress={() => router.back()}>
+        <Pressable
+          style={styles.closeBtn}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel={t("common.close")}
+        >
           <Feather name="x" size={22} color="rgba(255,255,255,0.7)" />
         </Pressable>
 
@@ -129,139 +158,195 @@ export default function UpgradeScreen() {
           <Feather name="zap" size={28} color="#FFFFFF" />
         </LinearGradient>
         <Text style={styles.headerTitle}>{t("upgrade.title")}</Text>
-        <Text style={styles.headerSub}>
-          {t("upgrade.subtitle")}
-        </Text>
-
-        <View style={[styles.toggle, { backgroundColor: "rgba(255,255,255,0.08)" }]}>
-          <Pressable
-            style={[styles.toggleBtn, !annual && styles.toggleActive]}
-            onPress={() => setAnnual(false)}
-          >
-            <Text style={[styles.toggleText, !annual && styles.toggleTextActive]}>{t("upgrade.monthly")}</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.toggleBtn, annual && styles.toggleActive]}
-            onPress={() => setAnnual(true)}
-          >
-            <Text style={[styles.toggleText, annual && styles.toggleTextActive]}>{t("upgrade.annual")}</Text>
-            <View style={styles.savingsBadge}>
-              <Text style={styles.savingsText}>{t("upgrade.save", { percent: 20 })}</Text>
-            </View>
-          </Pressable>
-        </View>
+        <Text style={styles.headerSub}>{t("upgrade.subtitle")}</Text>
       </LinearGradient>
 
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={[styles.body, { paddingBottom: botPad + 100 }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {PLANS.map((plan) => {
-          const isSelected = selected === plan.id;
-          const planPrice = annual ? plan.priceYearly : plan.priceMonthly;
-          const isCurrent = profile.subscription === plan.id;
+      {catalog.isPending ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#F37021" />
+        </View>
+      ) : catalog.isError || plans.length === 0 ? (
+        <View style={styles.center}>
+          <Text style={styles.errorText}>{t("upgrade.loadFailed")}</Text>
+          <Pressable
+            onPress={() => catalog.refetch()}
+            accessibilityRole="button"
+          >
+            <Text style={styles.retryText}>{t("common.retry")}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.body, { paddingBottom: botPad + 100 }]}
+          showsVerticalScrollIndicator={false}
+        >
+          {plans.map((plan) => {
+            const color = planColor(plan.code);
+            const isSelected = selected === plan.code;
+            const isCurrent = plan.change === "CURRENT";
+            const badge = BADGES[plan.code];
 
-          return (
-            <Pressable
-              key={plan.id}
-              style={[
-                styles.planCard,
-                { borderColor: isSelected ? plan.color : "rgba(255,255,255,0.08)" },
-                isSelected && { backgroundColor: plan.color + "12" },
-              ]}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                setSelected(plan.id);
-              }}
-            >
-              <View style={styles.planHeader}>
-                <View style={styles.planHeaderLeft}>
-                  <View style={[styles.radio, isSelected && { borderColor: plan.color }]}>
-                    {isSelected && <View style={[styles.radioDot, { backgroundColor: plan.color }]} />}
-                  </View>
-                  <View>
-                    <View style={styles.planNameRow}>
-                       <Text style={styles.planName}>{t(plan.name)}</Text>
-                      {plan.badge && (
-                        <View style={[styles.planBadge, { backgroundColor: plan.color + "25", borderColor: plan.color + "50" }]}>
-                           <Text style={[styles.planBadgeText, { color: plan.color }]}>{t(plan.badge)}</Text>
-                        </View>
-                      )}
-                      {isCurrent && (
-                        <View style={[styles.planBadge, { backgroundColor: "#22C55E25", borderColor: "#22C55E50" }]}>
-                           <Text style={[styles.planBadgeText, { color: "#22C55E" }]}>{t("upgrade.current")}</Text>
-                        </View>
+            return (
+              <Pressable
+                key={plan.code}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSelected }}
+                style={[
+                  styles.planCard,
+                  {
+                    borderColor: isSelected ? color : "rgba(255,255,255,0.08)",
+                  },
+                  isSelected && { backgroundColor: color + "12" },
+                ]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelected(plan.code);
+                }}
+              >
+                <View style={styles.planHeader}>
+                  <View style={styles.planHeaderLeft}>
+                    <View
+                      style={[
+                        styles.radio,
+                        isSelected && { borderColor: color },
+                      ]}
+                    >
+                      {isSelected && (
+                        <View
+                          style={[styles.radioDot, { backgroundColor: color }]}
+                        />
                       )}
                     </View>
-                    <View style={styles.planPriceRow}>
-                      {planPrice === 0 ? (
-                         <Text style={[styles.planPrice, { color: plan.color }]}>{t("profile.free")}</Text>
-                      ) : (
-                        <>
-                          <Text style={[styles.planPrice, { color: plan.color }]}>
-                            {planPrice.toLocaleString()}
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.planNameRow}>
+                        <Text style={styles.planName}>{nameOf(plan)}</Text>
+                        {badge && !isCurrent && (
+                          <View
+                            style={[
+                              styles.planBadge,
+                              {
+                                backgroundColor: color + "25",
+                                borderColor: color + "50",
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.planBadgeText, { color }]}>
+                              {t(badge)}
+                            </Text>
+                          </View>
+                        )}
+                        {isCurrent && (
+                          <View
+                            style={[
+                              styles.planBadge,
+                              {
+                                backgroundColor: "#22C55E25",
+                                borderColor: "#22C55E50",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.planBadgeText,
+                                { color: "#22C55E" },
+                              ]}
+                            >
+                              {t("upgrade.current")}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <View style={styles.planPriceRow}>
+                        {plan.price === 0 ? (
+                          <Text style={[styles.planPrice, { color }]}>
+                            {t("profile.free")}
                           </Text>
-                          <Text style={styles.planCurrency}> EGP</Text>
-                           <Text style={styles.planPeriod}>{annual ? t("upgrade.perYear") : t("upgrade.perMonth")}</Text>
-                        </>
-                      )}
+                        ) : (
+                          <>
+                            <Text style={[styles.planPrice, { color }]}>
+                              {plan.price.toLocaleString()}
+                            </Text>
+                            <Text style={styles.planCurrency}>
+                              {" "}
+                              {plan.currency}
+                            </Text>
+                            <Text style={styles.planPeriod}>
+                              {periodOf(plan)}
+                            </Text>
+                          </>
+                        )}
+                      </View>
                     </View>
                   </View>
                 </View>
-              </View>
 
-              <View style={styles.featureList}>
-                {plan.features.map((f) => (
-                  <View key={f} style={styles.featureRow}>
-                    <View style={[styles.featureCheck, { backgroundColor: plan.color + "20" }]}>
-                      <Feather name="check" size={11} color={plan.color} />
+                <View style={styles.featureList}>
+                  {plan.features.map((feature) => (
+                    <View key={feature.en} style={styles.featureRow}>
+                      <View
+                        style={[
+                          styles.featureCheck,
+                          { backgroundColor: color + "20" },
+                        ]}
+                      >
+                        <Feather name="check" size={11} color={color} />
+                      </View>
+                      <Text style={styles.featureText}>
+                        {localizedText(feature, language)}
+                      </Text>
                     </View>
-                    <Text style={styles.featureText}>{t(f)}</Text>
-                  </View>
-                ))}
-                {plan.missing.map((f) => (
-                  <View key={f} style={styles.featureRow}>
-                    <View style={[styles.featureCheck, { backgroundColor: "rgba(255,255,255,0.06)" }]}>
-                      <Feather name="minus" size={11} color="rgba(255,255,255,0.25)" />
-                    </View>
-                    <Text style={[styles.featureText, { color: "rgba(255,255,255,0.25)" }]}>{t(f)}</Text>
-                  </View>
-                ))}
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+                  ))}
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
 
-      <View style={[styles.footer, { paddingBottom: botPad + 12, backgroundColor: "#0B1026" }]}>
-        {savings > 0 && (
-          <Text style={styles.footerSavings}>
-            {t("upgrade.savings", { amount: ((selectedPlan.priceMonthly * 12) - selectedPlan.priceYearly).toLocaleString() })}
-          </Text>
-        )}
-        <Pressable onPress={handleSubscribe} style={styles.ctaBtn}>
+      <View
+        style={[
+          styles.footer,
+          { paddingBottom: botPad + 12, backgroundColor: "#0B1026" },
+        ]}
+      >
+        <Pressable
+          onPress={handleSubscribe}
+          disabled={ctaDisabled}
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: ctaDisabled,
+            busy: changePlan.isPending,
+          }}
+          style={[
+            styles.ctaBtn,
+            ctaDisabled && !changePlan.isPending && { opacity: 0.5 },
+          ]}
+        >
           <LinearGradient
             colors={["#2E3192", "#92278F", "#F37021"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.ctaGrad}
           >
-            <Text style={styles.ctaText}>
-              {selected === "free"
-                 ? t("upgrade.stayFree")
-                : t("upgrade.upgradeTo", { plan: t(selectedPlan.name) })}
-            </Text>
-            {price > 0 && (
-              <Text style={styles.ctaSub}>
-                {price.toLocaleString()} EGP{annual ? t("upgrade.perYear") : t("upgrade.perMonth")}
-              </Text>
+            {changePlan.isPending ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Text style={styles.ctaText}>{ctaLabel(selectedPlan)}</Text>
+                {selectedPlan &&
+                  selectedPlan.change !== "CURRENT" &&
+                  selectedPlan.price > 0 && (
+                    <Text style={styles.ctaSub}>
+                      {formatPrice(selectedPlan)}
+                      {periodOf(selectedPlan)}
+                    </Text>
+                  )}
+              </>
             )}
           </LinearGradient>
         </Pressable>
-        <Text style={styles.terms}>
-          {t("upgrade.terms")}
-        </Text>
+        <Text style={styles.terms}>{t("upgrade.terms")}</Text>
       </View>
     </View>
   );
@@ -270,52 +355,149 @@ export default function UpgradeScreen() {
 const styles = StyleSheet.create({
   header: { paddingHorizontal: 20, paddingBottom: 24, alignItems: "center" },
   closeBtn: {
-    position: "absolute", top: 0, right: 20,
-    width: 36, height: 36, borderRadius: 18,
+    position: "absolute",
+    top: 0,
+    right: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: "rgba(255,255,255,0.08)",
-    alignItems: "center", justifyContent: "center",
+    alignItems: "center",
+    justifyContent: "center",
   },
   crownCircle: {
-    width: 64, height: 64, borderRadius: 32,
-    alignItems: "center", justifyContent: "center",
-    marginBottom: 14, marginTop: 8,
-    shadowColor: "#92278F", shadowOpacity: 0.4, shadowRadius: 16, elevation: 8,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+    marginTop: 8,
+    shadowColor: "#92278F",
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 8,
   },
-  headerTitle: { fontSize: 22, fontFamily: "Inter_700Bold", color: "#FFFFFF", marginBottom: 8, textAlign: "center" },
-  headerSub: { fontSize: 14, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.55)", textAlign: "center", lineHeight: 20, marginBottom: 20, paddingHorizontal: 16 },
-  toggle: { flexDirection: "row", borderRadius: 12, padding: 3, gap: 2 },
-  toggleBtn: { flex: 1, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 10, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 6 },
-  toggleActive: { backgroundColor: "rgba(255,255,255,0.12)" },
-  toggleText: { fontSize: 14, fontFamily: "Inter_500Medium", color: "rgba(255,255,255,0.45)" },
-  toggleTextActive: { color: "#FFFFFF" },
-  savingsBadge: { backgroundColor: "#22C55E25", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  savingsText: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: "#22C55E" },
+  headerTitle: {
+    fontSize: 22,
+    fontFamily: "Inter_700Bold",
+    color: "#FFFFFF",
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  headerSub: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    color: "rgba(255,255,255,0.55)",
+    textAlign: "center",
+    lineHeight: 20,
+    paddingHorizontal: 16,
+  },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+    padding: 32,
+  },
+  errorText: {
+    fontSize: 15,
+    fontFamily: "Inter_500Medium",
+    color: "rgba(255,255,255,0.7)",
+    textAlign: "center",
+  },
+  retryText: {
+    fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+    color: "#F37021",
+  },
   body: { padding: 16, gap: 12 },
   planCard: {
-    borderRadius: 20, borderWidth: 1.5,
-    padding: 18, backgroundColor: "rgba(255,255,255,0.04)",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    padding: 18,
+    backgroundColor: "rgba(255,255,255,0.04)",
   },
   planHeader: { marginBottom: 14 },
   planHeaderLeft: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: "rgba(255,255,255,0.25)", alignItems: "center", justifyContent: "center", marginTop: 3 },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 3,
+  },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
-  planNameRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" },
+  planNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 4,
+    flexWrap: "wrap",
+  },
   planName: { fontSize: 17, fontFamily: "Inter_700Bold", color: "#FFFFFF" },
-  planBadge: { borderRadius: 6, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 2 },
+  planBadge: {
+    borderRadius: 6,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
   planBadgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
   planPriceRow: { flexDirection: "row", alignItems: "baseline" },
   planPrice: { fontSize: 26, fontFamily: "Inter_700Bold" },
-  planCurrency: { fontSize: 14, fontFamily: "Inter_500Medium", color: "rgba(255,255,255,0.6)" },
-  planPeriod: { fontSize: 13, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.4)" },
+  planCurrency: {
+    fontSize: 14,
+    fontFamily: "Inter_500Medium",
+    color: "rgba(255,255,255,0.6)",
+  },
+  planPeriod: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: "rgba(255,255,255,0.4)",
+  },
   featureList: { gap: 8 },
   featureRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  featureCheck: { width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  featureText: { fontSize: 13, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.8)", flex: 1 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, gap: 10, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.06)" },
-  footerSavings: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#22C55E", textAlign: "center" },
+  featureCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  featureText: {
+    fontSize: 13,
+    fontFamily: "Inter_400Regular",
+    color: "rgba(255,255,255,0.8)",
+    flex: 1,
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.06)",
+  },
   ctaBtn: { borderRadius: 16, overflow: "hidden" },
-  ctaGrad: { paddingVertical: 16, alignItems: "center", gap: 2 },
+  ctaGrad: {
+    paddingVertical: 16,
+    alignItems: "center",
+    gap: 2,
+    minHeight: 56,
+    justifyContent: "center",
+  },
   ctaText: { fontSize: 17, fontFamily: "Inter_600SemiBold", color: "#FFFFFF" },
-  ctaSub: { fontSize: 12, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.7)" },
-  terms: { fontSize: 12, fontFamily: "Inter_400Regular", color: "rgba(255,255,255,0.3)", textAlign: "center" },
+  ctaSub: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: "rgba(255,255,255,0.7)",
+  },
+  terms: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: "rgba(255,255,255,0.3)",
+    textAlign: "center",
+  },
 });

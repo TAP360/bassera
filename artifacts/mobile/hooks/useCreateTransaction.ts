@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { recentTransactionsQueryKey } from "@/hooks/useRecentTransactions";
 import { useAuthStore } from "@/stores/authStore";
+import type { CategoryCode } from "@/constants/categories";
 import type { ConsumerTransaction } from "@/types/transaction";
 import { httpClient } from "@/utils/httpClient";
 
@@ -17,9 +18,9 @@ export interface CreateTransactionInput {
   amount: number;
   currency: string;
   merchantName?: string;
-  type: "POS";
   source: "MANUAL";
-  category?: string;
+  /** Negative amounts take an expense code, positive amounts an income code. */
+  category?: CategoryCode;
   transactionDate: string;
   feeling?: TransactionFeeling;
   note?: string;

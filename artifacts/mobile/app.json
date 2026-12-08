@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bassera",
     "slug": "mobile",
-    "version": "1.0.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mobile",
@@ -19,7 +19,8 @@
       "backgroundColor": "#0B1026",
       "permissions": [
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -38,6 +39,11 @@
         {
           "image": "./assets/images/splash.png",
           "resizeMode": "cover",
+          "ios": {
+            "image": "./assets/images/splash.png",
+            "resizeMode": "cover",
+            "enableFullScreenImage_legacy": true
+          },
           "backgroundColor": "#0B1026"
         }
       ],
@@ -55,7 +61,15 @@
         {
           "cameraPermission": "Allow Bassera to use your camera to scan receipts.",
           "photosPermission": "Allow Bassera to access your photos to scan receipts.",
-          "microphonePermission": false
+          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
         }
       ]
     ],

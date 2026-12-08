@@ -10,7 +10,7 @@ Bassera بصيرة is a bilingual (English/Arabic) financial wellness experience
 
 ### Source of truth in the existing project
 
-- Mobile screens: `artifacts/mobile/app/onboarding.tsx`, `app/(tabs)/index.tsx`, `coach.tsx`, `insights.tsx`, `goals.tsx`, `profile.tsx`, `app/personal-info.tsx`, `app/upgrade.tsx`.
+- Mobile screens: `artifacts/mobile/app/onboarding.tsx`, `app/(tabs)/home.tsx`, `coach.tsx`, `insights.tsx`, `goals.tsx`, `profile.tsx`, `app/personal-info.tsx`, `app/upgrade.tsx`.
 - Forms: `artifacts/mobile/components/AddExpenseModal.tsx`, `AddReceiptModal.tsx`.
 - English/Arabic copy: `artifacts/mobile/localization/en.ts`, `ar.ts`. Use these dictionaries for portal screen copy and provide translations for every *new* landing-page string.
 - Colors: `artifacts/mobile/constants/colors.ts`; seeded state and current local behavior: `artifacts/mobile/context/AppContext.tsx`.

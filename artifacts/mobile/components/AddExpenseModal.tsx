@@ -1,7 +1,9 @@
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -54,9 +56,31 @@ export function AddExpenseModal({ visible, onClose, initialType = "expense" }: P
   const [title, setTitle] = useState("");
   const [emotionTag, setEmotionTag] = useState<string>("");
   const [note, setNote] = useState("");
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const saveLock = useRef(false);
 
-  const botPad = Platform.OS === "web" ? insets.bottom + 34 : insets.bottom;
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardVisible(false);
+      return;
+    }
+    const showSubscription = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
+      () => setKeyboardVisible(true),
+    );
+    const hideSubscription = Keyboard.addListener(
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
+      () => setKeyboardVisible(false),
+    );
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [visible]);
+
+  const botPad = keyboardVisible
+    ? 0
+    : Platform.OS === "web" ? insets.bottom + 34 : insets.bottom;
 
   const categories = type === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
   const numericAmount = parseFloat(amount) || 0;
@@ -81,6 +105,7 @@ export function AddExpenseModal({ visible, onClose, initialType = "expense" }: P
   const handleSave = () => {
     if (!canProceed || !selectedCategory || saveLock.current) return;
     saveLock.current = true;
+    Keyboard.dismiss();
     const feelingByTag: Record<string, TransactionFeeling> = {
       planned: "PLANNED",
       impulse: "IMPULSE",
@@ -102,9 +127,8 @@ export function AddExpenseModal({ visible, onClose, initialType = "expense" }: P
           amount: type === "expense" ? -numericAmount : numericAmount,
           currency: "EGP",
           merchantName: title.trim() || undefined,
-          type: "POS",
           source: "MANUAL",
-          category: selectedCategory.label,
+          category: selectedCategory.code,
           transactionDate: new Date().toISOString(),
           feeling,
           note: note.trim() || undefined,
@@ -133,6 +157,7 @@ export function AddExpenseModal({ visible, onClose, initialType = "expense" }: P
 
   const handleClose = () => {
     if (createTransaction.isPending) return;
+    Keyboard.dismiss();
     saveLock.current = false;
     setStep("amount");
     setAmount("0");
@@ -153,283 +178,305 @@ export function AddExpenseModal({ visible, onClose, initialType = "expense" }: P
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={handleClose} />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.card,
-              paddingBottom: botPad + 16,
-              direction: isRTL ? "rtl" : "ltr",
-            },
-          ]}
+        <KeyboardAvoidingView
+          style={styles.keyboardAvoider}
+          behavior={Platform.OS === "ios" ? "padding" : Platform.OS === "android" ? "height" : undefined}
+          pointerEvents="box-none"
+        >
+          <View
+            style={[styles.sheetContainer, { paddingTop: insets.top + 8 }]}
+            pointerEvents="box-none"
           >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
+            <View
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: colors.card,
+                  paddingBottom: botPad + 16,
+                  direction: isRTL ? "rtl" : "ltr",
+                },
+              ]}
+            >
+              <View style={[styles.handle, { backgroundColor: colors.border }]} />
 
-          <View style={styles.header}>
-            <View style={styles.typeToggle}>
-              <Pressable
-                style={[styles.typeBtn, type === "expense" && styles.typeBtnActive]}
-                onPress={() => { setType("expense"); setSelectedCategory(null); }}
-              >
-                <Text style={[styles.typeBtnText, type === "expense" && styles.typeBtnTextActive]}>
-                  {t("home.expense")}
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[styles.typeBtn, type === "income" && styles.typeBtnActiveIncome]}
-                onPress={() => { setType("income"); setSelectedCategory(null); }}
-              >
-                <Text style={[styles.typeBtnText, type === "income" && styles.typeBtnTextActive]}>
-                  {t("data.income")}
-                </Text>
-              </Pressable>
-            </View>
-            <Pressable onPress={handleClose} disabled={createTransaction.isPending}>
-              <View style={[styles.closeBtn, { backgroundColor: colors.secondary }]}>
-                <Feather name="x" size={18} color={colors.mutedForeground} />
-              </View>
-            </Pressable>
-          </View>
-
-          {step === "feedback" && selectedCategory ? (
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
-              <TransactionSaveFeedback
-                type={type}
-                amount={numericAmount}
-                categoryId={selectedCategory.id}
-                categoryLabel={t(selectedCategory.label)}
-                emotionTag={emotionTag || undefined}
-                onDone={handleClose}
-              />
-            </ScrollView>
-          ) : step === "amount" ? (
-            <>
-              <View style={styles.amountDisplay}>
-                <Text style={[styles.currency, { color: colors.mutedForeground }]}>EGP</Text>
-                <Text
-                  style={[
-                    styles.amountText,
-                    {
-                      color: type === "expense" ? "#F37021" : "#22C55E",
-                      fontSize: displayAmount.length > 7 ? 36 : 52,
-                    },
-                  ]}
-                >
-                  {displayAmount}
-                </Text>
-              </View>
-
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Category")}</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.categoryScroll}
-              >
-                {categories.map((cat) => (
+              <View style={styles.header}>
+                <View style={styles.typeToggle}>
                   <Pressable
-                    key={cat.id}
-                    style={[
-                      styles.categoryChip,
-                      {
-                        backgroundColor:
-                          selectedCategory?.id === cat.id
-                            ? cat.color + "25"
-                            : colors.secondary,
-                        borderColor:
-                          selectedCategory?.id === cat.id
-                            ? cat.color
-                            : "transparent",
-                        borderWidth: 1.5,
-                      },
-                    ]}
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setSelectedCategory(cat);
-                    }}
+                    style={[styles.typeBtn, type === "expense" && styles.typeBtnActive]}
+                    onPress={() => { setType("expense"); setSelectedCategory(null); }}
                   >
-                    <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                    <Text style={[styles.typeBtnText, type === "expense" && styles.typeBtnTextActive]}>
+                      {t("home.expense")}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.typeBtn, type === "income" && styles.typeBtnActiveIncome]}
+                    onPress={() => { setType("income"); setSelectedCategory(null); }}
+                  >
+                    <Text style={[styles.typeBtnText, type === "income" && styles.typeBtnTextActive]}>
+                      {t("data.income")}
+                    </Text>
+                  </Pressable>
+                </View>
+                <Pressable onPress={handleClose} disabled={createTransaction.isPending}>
+                  <View style={[styles.closeBtn, { backgroundColor: colors.secondary }]}>
+                    <Feather name="x" size={18} color={colors.mutedForeground} />
+                  </View>
+                </Pressable>
+              </View>
+
+              {step === "feedback" && selectedCategory ? (
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+                  <TransactionSaveFeedback
+                    type={type}
+                    amount={numericAmount}
+                    categoryId={selectedCategory.id}
+                    categoryLabel={t(selectedCategory.label)}
+                    emotionTag={emotionTag || undefined}
+                    onDone={handleClose}
+                  />
+                </ScrollView>
+              ) : step === "amount" ? (
+                <>
+                  <View style={styles.amountDisplay}>
+                    <Text style={[styles.currency, { color: colors.mutedForeground }]}>EGP</Text>
                     <Text
                       style={[
-                        styles.categoryLabel,
+                        styles.amountText,
                         {
-                          color:
-                            selectedCategory?.id === cat.id
-                              ? cat.color
-                              : colors.foreground,
+                          color: type === "expense" ? "#F37021" : "#22C55E",
+                          fontSize: displayAmount.length > 7 ? 36 : 52,
                         },
                       ]}
                     >
-                      {t(cat.label)}
+                      {displayAmount}
                     </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+                  </View>
 
-              <View style={[styles.numpad, { borderTopColor: colors.border }]}>
-                {NUMPAD.map((row, ri) => (
-                  <View key={ri} style={styles.numpadRow}>
-                    {row.map((key) => (
+                  <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Category")}</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.categoryScroll}
+                  >
+                    {categories.map((cat) => (
                       <Pressable
-                        key={key}
-                        style={({ pressed }) => [
-                          styles.numKey,
+                        key={cat.id}
+                        style={[
+                          styles.categoryChip,
                           {
-                            backgroundColor: pressed
-                              ? colors.secondary
-                              : key === "⌫"
-                              ? colors.secondary
-                              : "transparent",
+                            backgroundColor:
+                              selectedCategory?.id === cat.id
+                                ? cat.color + "25"
+                                : colors.secondary,
+                            borderColor:
+                              selectedCategory?.id === cat.id
+                                ? cat.color
+                                : "transparent",
+                            borderWidth: 1.5,
                           },
                         ]}
-                        onPress={() => handleNumpad(key)}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          setSelectedCategory(cat);
+                        }}
                       >
+                        <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
                         <Text
                           style={[
-                            styles.numKeyText,
-                            { color: key === "⌫" ? colors.mutedForeground : colors.foreground },
+                            styles.categoryLabel,
+                            {
+                              color:
+                                selectedCategory?.id === cat.id
+                                  ? cat.color
+                                  : colors.foreground,
+                            },
                           ]}
                         >
-                          {key}
+                          {t(cat.label)}
                         </Text>
                       </Pressable>
                     ))}
+                  </ScrollView>
+
+                  <View style={[styles.numpad, { borderTopColor: colors.border }]}>
+                    {NUMPAD.map((row, ri) => (
+                      <View key={ri} style={styles.numpadRow}>
+                        {row.map((key) => (
+                          <Pressable
+                            key={key}
+                            style={({ pressed }) => [
+                              styles.numKey,
+                              {
+                                backgroundColor: pressed
+                                  ? colors.secondary
+                                  : key === "⌫"
+                                  ? colors.secondary
+                                  : "transparent",
+                              },
+                            ]}
+                            onPress={() => handleNumpad(key)}
+                          >
+                            <Text
+                              style={[
+                                styles.numKeyText,
+                                { color: key === "⌫" ? colors.mutedForeground : colors.foreground },
+                              ]}
+                            >
+                              {key}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ))}
                   </View>
-                ))}
-              </View>
 
-              <Pressable
-                style={[styles.nextBtn, !canProceed && { opacity: 0.4 }]}
-                onPress={() => {
-                  if (!canProceed) return;
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setStep("details");
-                }}
-                disabled={!canProceed}
-              >
-                <LinearGradient
-                  colors={type === "expense" ? ["#2E3192", "#92278F", "#F37021"] : ["#22C55E", "#16A34A"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.nextBtnGrad}
-                >
-                  <Text style={styles.nextBtnText}>{t("common.next")} →</Text>
-                </LinearGradient>
-              </Pressable>
-            </>
-          ) : (
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.detailsScroll}>
-              <View style={[styles.amountSummary, { backgroundColor: colors.secondary }]}>
-                <Text style={[styles.amountSummaryLabel, { color: colors.mutedForeground }]}>{t("Amount")}</Text>
-                <Text style={[styles.amountSummaryVal, { color: type === "expense" ? "#F37021" : "#22C55E" }]}>
-                  {type === "expense" ? "−" : "+"}{numericAmount.toLocaleString()} EGP
-                </Text>
-                {selectedCategory && (
-                  <View style={[styles.catTag, { backgroundColor: selectedCategory.color + "20" }]}>
-                    <Text style={styles.catTagEmoji}>{selectedCategory.emoji}</Text>
-                    <Text style={[styles.catTagText, { color: selectedCategory.color }]}>
-                      {t(selectedCategory.label)}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Title (optional)")}</Text>
-              <TextInput
-                style={[styles.textField, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, textAlign, writingDirection: isRTL ? "rtl" : "ltr" }]}
-                value={title}
-                onChangeText={setTitle}
-                placeholder={`${t("e.g.")} ${t(selectedCategory?.label ?? "Transaction")}`}
-                placeholderTextColor={colors.mutedForeground}
-                returnKeyType="done"
-              />
-
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("How did this feel?")}</Text>
-              <View style={styles.emotionGrid}>
-                {EMOTION_TAGS.map((e) => (
                   <Pressable
-                    key={e.id}
-                    style={[
-                      styles.emotionChip,
-                      {
-                        backgroundColor:
-                          emotionTag === e.id ? e.color + "25" : colors.secondary,
-                        borderColor: emotionTag === e.id ? e.color : "transparent",
-                        borderWidth: 1.5,
-                      },
-                    ]}
+                    style={[styles.nextBtn, !canProceed && { opacity: 0.4 }]}
                     onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setEmotionTag(emotionTag === e.id ? "" : e.id);
+                      if (!canProceed) return;
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      setStep("details");
                     }}
+                    disabled={!canProceed}
                   >
-                    <Text style={styles.emotionEmoji}>{e.emoji}</Text>
-                    <Text style={[styles.emotionLabel, { color: emotionTag === e.id ? e.color : colors.foreground }]}>
-                      {t(e.label)}
-                    </Text>
+                    <LinearGradient
+                      colors={type === "expense" ? ["#2E3192", "#92278F", "#F37021"] : ["#22C55E", "#16A34A"]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={styles.nextBtnGrad}
+                    >
+                      <Text style={styles.nextBtnText}>{t("common.next")} →</Text>
+                    </LinearGradient>
                   </Pressable>
-                ))}
-              </View>
-
-              {createTransaction.isError && (
-                <Text
-                  accessibilityRole="alert"
-                  style={[styles.saveError, { color: colors.destructive }]}
-                >
-                  {t("transaction.saveError")}
-                </Text>
-              )}
-
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Note (optional)")}</Text>
-              <TextInput
-                style={[styles.textField, styles.noteField, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, textAlign, writingDirection: isRTL ? "rtl" : "ltr" }]}
-                value={note}
-                onChangeText={setNote}
-                placeholder={t("Add a note...")}
-                placeholderTextColor={colors.mutedForeground}
-                multiline
-                numberOfLines={3}
-              />
-
-              <View style={styles.detailActions}>
-                <Pressable
-                  style={[styles.backBtn, { borderColor: colors.border }]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setStep("amount");
-                  }}
-                >
-                  <Text style={[styles.backBtnText, { color: colors.mutedForeground }]}>{t("common.back")}</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.saveBtn, createTransaction.isPending && { opacity: 0.6 }]}
-                  onPress={handleSave}
-                  disabled={createTransaction.isPending}
-                >
-                  <LinearGradient
-                    colors={type === "expense" ? ["#2E3192", "#92278F", "#F37021"] : ["#22C55E", "#16A34A"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={styles.saveBtnGrad}
+                </>
+              ) : (
+                <>
+                  <ScrollView
+                    style={styles.detailsViewport}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.detailsScroll}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
                   >
-                    <Feather name="check" size={18} color="#FFFFFF" />
-                    <Text style={styles.saveBtnText}>
-                      {createTransaction.isPending ? t("common.saving") : t("common.save")}
-                    </Text>
-                  </LinearGradient>
-                </Pressable>
-              </View>
-            </ScrollView>
-          )}
-        </View>
+                    <View style={[styles.amountSummary, { backgroundColor: colors.secondary }]}>
+                      <Text style={[styles.amountSummaryLabel, { color: colors.mutedForeground }]}>{t("Amount")}</Text>
+                      <Text style={[styles.amountSummaryVal, { color: type === "expense" ? "#F37021" : "#22C55E" }]}>
+                        {type === "expense" ? "−" : "+"}{numericAmount.toLocaleString()} EGP
+                      </Text>
+                      {selectedCategory && (
+                        <View style={[styles.catTag, { backgroundColor: selectedCategory.color + "20" }]}>
+                          <Text style={styles.catTagEmoji}>{selectedCategory.emoji}</Text>
+                          <Text style={[styles.catTagText, { color: selectedCategory.color }]}>
+                            {t(selectedCategory.label)}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Title (optional)")}</Text>
+                    <TextInput
+                      style={[styles.textField, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, textAlign, writingDirection: isRTL ? "rtl" : "ltr" }]}
+                      value={title}
+                      onChangeText={setTitle}
+                      placeholder={`${t("e.g.")} ${t(selectedCategory?.label ?? "Transaction")}`}
+                      placeholderTextColor={colors.mutedForeground}
+                      returnKeyType="done"
+                    />
+
+                    <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("How did this feel?")}</Text>
+                    <View style={styles.emotionGrid}>
+                      {EMOTION_TAGS.map((e) => (
+                        <Pressable
+                          key={e.id}
+                          style={[
+                            styles.emotionChip,
+                            {
+                              backgroundColor:
+                                emotionTag === e.id ? e.color + "25" : colors.secondary,
+                              borderColor: emotionTag === e.id ? e.color : "transparent",
+                              borderWidth: 1.5,
+                            },
+                          ]}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            setEmotionTag(emotionTag === e.id ? "" : e.id);
+                          }}
+                        >
+                          <Text style={styles.emotionEmoji}>{e.emoji}</Text>
+                          <Text style={[styles.emotionLabel, { color: emotionTag === e.id ? e.color : colors.foreground }]}>
+                            {t(e.label)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+
+                    {createTransaction.isError && (
+                      <Text
+                        accessibilityRole="alert"
+                        style={[styles.saveError, { color: colors.destructive }]}
+                      >
+                        {t("transaction.saveError")}
+                      </Text>
+                    )}
+
+                    <Text style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign }]}>{t("Note (optional)")}</Text>
+                    <TextInput
+                      style={[styles.textField, styles.noteField, { color: colors.foreground, backgroundColor: colors.secondary, borderColor: colors.border, textAlign, writingDirection: isRTL ? "rtl" : "ltr" }]}
+                      value={note}
+                      onChangeText={setNote}
+                      placeholder={t("Add a note...")}
+                      placeholderTextColor={colors.mutedForeground}
+                      multiline
+                      numberOfLines={3}
+                    />
+                  </ScrollView>
+
+                  <View style={styles.detailActions}>
+                    <Pressable
+                      style={[styles.backBtn, { borderColor: colors.border }]}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        Keyboard.dismiss();
+                        setStep("amount");
+                      }}
+                    >
+                      <Text style={[styles.backBtnText, { color: colors.mutedForeground }]}>{t("common.back")}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.saveBtn, createTransaction.isPending && { opacity: 0.6 }]}
+                      onPress={handleSave}
+                      disabled={createTransaction.isPending}
+                    >
+                      <LinearGradient
+                        colors={type === "expense" ? ["#2E3192", "#92278F", "#F37021"] : ["#22C55E", "#16A34A"]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.saveBtnGrad}
+                      >
+                        <Feather name="check" size={18} color="#FFFFFF" />
+                        <Text style={styles.saveBtnText}>
+                          {createTransaction.isPending ? t("common.saving") : t("common.save")}
+                        </Text>
+                      </LinearGradient>
+                    </Pressable>
+                  </View>
+                </>
+              )}
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end" },
+  overlay: { flex: 1 },
+  keyboardAvoider: { flex: 1 },
+  sheetContainer: { flex: 1, justifyContent: "flex-end" },
   backdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.5)" },
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12, paddingHorizontal: 20, maxHeight: "94%" },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 12, paddingHorizontal: 20, maxHeight: "100%", flexShrink: 1 },
   handle: { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   typeToggle: { flexDirection: "row", borderRadius: 12, overflow: "hidden", backgroundColor: "#F1F5F9" },
@@ -454,6 +501,7 @@ const styles = StyleSheet.create({
   nextBtn: { borderRadius: 16, overflow: "hidden", marginTop: 8 },
   nextBtnGrad: { paddingVertical: 15, alignItems: "center" },
   nextBtnText: { fontSize: 16, fontFamily: "Inter_600SemiBold", color: "#FFFFFF" },
+  detailsViewport: { flexShrink: 1 },
   detailsScroll: { paddingTop: 4 },
   amountSummary: { borderRadius: 18, padding: 16, marginBottom: 16, flexDirection: "row", alignItems: "center", gap: 12 },
   amountSummaryLabel: { fontSize: 13, fontFamily: "Inter_400Regular" },

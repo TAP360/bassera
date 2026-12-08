@@ -3,12 +3,44 @@ import countries from "i18n-iso-countries";
 import en from "i18n-iso-countries/langs/en.json";
 import ar from "i18n-iso-countries/langs/ar.json";
 import type { Language } from "@/localization/preferences";
+import type { CurrencyCode } from "@/stores/preferencesStore";
 
 export type { CountryCode };
 countries.registerLocale(en);
 countries.registerLocale(ar);
 const regions = getCountries();
 const callingCodes = [...new Set(regions.map((country) => getCountryCallingCode(country)))].sort((a, b) => b.length - a.length);
+
+const currencyCountries: Record<CurrencyCode, CountryCode | undefined> = {
+  EGP: "EG",
+  SAR: "SA",
+  AED: "AE",
+  KWD: "KW",
+  QAR: "QA",
+  BHD: "BH",
+  OMR: "OM",
+  USD: "US",
+  EUR: undefined,
+};
+
+/** Temporary currency-based country proxy; EUR does not identify a single country. */
+export function getCurrencyCountryCode(currency: CurrencyCode): CountryCode | undefined {
+  return currencyCountries[currency];
+}
+
+/** Resolves an alpha-2 code or an English/Arabic country name to an upper-case alpha-2 code. */
+export function getCountryAlpha2(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const normalized = value.trim();
+  return countries.isValid(normalized.toUpperCase())
+    ? normalized.toUpperCase()
+    : countries.getAlpha2Code(normalized, "en") ?? countries.getAlpha2Code(normalized, "ar");
+}
+
+export function getCountryName(value: unknown, language: Language): string | undefined {
+  const code = getCountryAlpha2(value);
+  return code ? countries.getName(code, language) : undefined;
+}
 
 export function getCountryOptions(language: Language) {
   return regions.map((country) => ({

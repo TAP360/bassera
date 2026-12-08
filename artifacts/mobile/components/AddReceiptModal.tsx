@@ -21,9 +21,14 @@ import { Feather } from "@expo/vector-icons";
 import { useAppStore } from "@/stores/appStore";
 import { useColors } from "@/hooks/useColors";
 import { useLocalization } from "@/localization";
-import { EXPENSE_CATEGORIES, EMOTION_TAGS } from "@/constants/categories";
+import {
+  EXPENSE_CATEGORIES,
+  EMOTION_TAGS,
+  getExtractedCategory,
+} from "@/constants/categories";
 import { TransactionSaveFeedback } from "@/components/TransactionSaveFeedback";
 import { useExtractReceipt } from "@/hooks/useExtractReceipt";
+import { useProfile } from "@/hooks/useProfile";
 
 interface ReceiptItem {
   name: string;
@@ -34,36 +39,6 @@ interface ReceiptItem {
   emoji: string;
 }
 
-const RECEIPT_CATEGORY_ALIASES: Record<string, string> = {
-  grocery: "food",
-  groceries: "food",
-  food: "food",
-  transportation: "transport",
-  transport: "transport",
-  healthcare: "health",
-  medical: "health",
-  entertainment: "entertainment",
-  utilities: "bills",
-};
-
-function getReceiptCategory(value: string) {
-  const normalized = value.trim().toLowerCase().replace(/[\s&-]+/g, "_");
-  const categoryId =
-    RECEIPT_CATEGORY_ALIASES[normalized] ??
-    normalized;
-  const matchedCategory = EXPENSE_CATEGORIES.find(
-    (category) =>
-      category.id === categoryId ||
-      category.label.toLowerCase().replace(/[\s&-]+/g, "_") === normalized,
-  );
-  const fallbackCategory = EXPENSE_CATEGORIES.find(
-    (category) => category.id === "other",
-  );
-  if (matchedCategory) return matchedCategory;
-  if (fallbackCategory) return fallbackCategory;
-  throw new Error("RECEIPT_CATEGORY_FALLBACK_MISSING");
-}
-
 interface Props {
   visible: boolean;
   onClose: () => void;
@@ -71,19 +46,23 @@ interface Props {
 
 type ReceiptStep = "scan" | "processing" | "review" | "emotion" | "feedback";
 
+/** Used only when the receipt itself does not print a currency. */
+const DEFAULT_CURRENCY = "EGP";
+
 export function AddReceiptModal({ visible, onClose }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const addTransaction = useAppStore((state) => state.addTransaction);
   const { t, isRTL } = useLocalization();
   const receiptMutation = useExtractReceipt();
+  const { profile } = useProfile();
+  const currency = profile.preferences?.currency || DEFAULT_CURRENCY;
 
   const [step, setStep] = useState<ReceiptStep>("scan");
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [editingItem, setEditingItem] = useState<number | null>(null);
   const [emotionTag, setEmotionTag] = useState("");
   const [receiptImageUri, setReceiptImageUri] = useState<string | null>(null);
-  const [transcript, setTranscript] = useState("");
   const [pickerError, setPickerError] = useState(false);
   const saveLock = useRef(false);
 
@@ -158,23 +137,17 @@ export function AddReceiptModal({ visible, onClose }: Props) {
       const asset = result.assets[0];
       setReceiptImageUri(asset.uri);
       setItems([]);
-      setTranscript("");
       setStep("processing");
       uploadStarted = true;
-      const extraction = await receiptMutation.mutateAsync(asset);
-      setTranscript(extraction.transcript || "");
+      const extraction = await receiptMutation.mutateAsync({ asset, currency });
       setItems(
         extraction.expenses
-          .filter(
-            (expense) =>
-              Number.isFinite(expense.amount) &&
-              typeof expense.currency === "string" &&
-              typeof expense.category === "string",
-          )
+          .filter((expense) => Number.isFinite(expense.amount) && expense.amount > 0)
           .map((expense, index) => {
-            const category = getReceiptCategory(expense.category);
+            const category = getExtractedCategory(expense.category);
             return {
-              name: t("receipt.itemNumber", { count: index + 1 }),
+              // Service lines (tax, service charge) carry no item name.
+              name: expense.name || t("receipt.itemNumber", { count: index + 1 }),
               amount: expense.amount,
               currency: expense.currency,
               category: category.label,
@@ -215,7 +188,6 @@ export function AddReceiptModal({ visible, onClose }: Props) {
     setEmotionTag("");
     setEditingItem(null);
     setReceiptImageUri(null);
-    setTranscript("");
     setPickerError(false);
     receiptMutation.reset();
     onClose();
@@ -383,15 +355,6 @@ export function AddReceiptModal({ visible, onClose }: Props) {
                 </View>
               </View>
 
-              {transcript ? (
-                <View style={[styles.transcriptCard, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.transcriptTitle, { color: colors.mutedForeground }]}>
-                    {t("receipt.transcript")}
-                  </Text>
-                  <Text style={[styles.transcriptText, { color: colors.foreground }]}>{transcript}</Text>
-                </View>
-              ) : null}
-
               {items.length === 0 ? (
                 <Text style={[styles.noExpenses, { color: colors.mutedForeground }]}>
                   {t("receipt.noExpenses")}
@@ -518,7 +481,6 @@ export function AddReceiptModal({ visible, onClose }: Props) {
                     setStep("scan");
                     setItems([]);
                     setReceiptImageUri(null);
-                    setTranscript("");
                     setPickerError(false);
                     receiptMutation.reset();
                   }}
@@ -598,9 +560,6 @@ const styles = StyleSheet.create({
 
   reviewHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   reviewTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  transcriptCard: { borderRadius: 14, padding: 12, marginBottom: 12 },
-  transcriptTitle: { fontSize: 11, fontFamily: "Inter_600SemiBold", marginBottom: 6 },
-  transcriptText: { fontSize: 13, lineHeight: 19, fontFamily: "Inter_400Regular" },
   noExpenses: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center", paddingVertical: 20 },
   aiTag: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
   aiTagText: { fontSize: 11, fontFamily: "Inter_600SemiBold", color: "#2E3192" },

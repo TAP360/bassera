@@ -266,6 +266,9 @@ components:
         halalMode:
           type: boolean
           nullable: true
+        smartNudges:
+          type: boolean
+          nullable: true
         preferences:
           type: string
           nullable: true
@@ -437,9 +440,15 @@ components:
         name:
           type: string
           nullable: true
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Relative path to the consumer avatar image, with a cache-busting version query.
         language:
           type: string
         halalMode:
+          type: boolean
+        smartNudges:
           type: boolean
         preferences:
           type: string

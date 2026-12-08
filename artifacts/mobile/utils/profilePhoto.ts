@@ -5,10 +5,21 @@ import { Alert, Linking, Platform } from 'react-native';
 type Translate = (key: string) => string;
 type PhotoSource = 'camera' | 'gallery';
 
+/** A photo the user picked, ready to display and to upload as a multipart part. */
+export interface SelectedPhoto {
+  /** Displayable URI: a document-directory file on native, a data URI on web. */
+  uri: string;
+  /** File name sent with the upload. */
+  name: string;
+  mimeType: string;
+  /** Web only: the picked file itself, which `FormData` can send directly. */
+  file?: Blob;
+}
+
 async function selectProfilePhoto(
   source: PhotoSource,
   t: Translate,
-  onPhotoSelected: (uri: string) => Promise<void> | void,
+  onPhotoSelected: (photo: SelectedPhoto) => Promise<void> | void,
 ) {
   try {
     if (Platform.OS !== 'web') {
@@ -17,28 +28,35 @@ async function selectProfilePhoto(
           ? await ImagePicker.requestCameraPermissionsAsync()
           : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(t('personal.photoPermissionDenied'), t('personal.photoPermissionMessage'), [
-          ...(permission.canAskAgain
-            ? [
-                {
-                  text: t('personal.photoTryAgain'),
-                  onPress: () => {
-                    void selectProfilePhoto(source, t, onPhotoSelected);
+        Alert.alert(
+          t('personal.photoPermissionDenied'),
+          t('personal.photoPermissionMessage'),
+          [
+            ...(permission.canAskAgain
+              ? [
+                  {
+                    text: t('personal.photoTryAgain'),
+                    onPress: () => {
+                      void selectProfilePhoto(source, t, onPhotoSelected);
+                    },
                   },
-                },
-              ]
-            : [
-                {
-                  text: t('personal.photoSettings'),
-                  onPress: () => {
-                    void Linking.openSettings().catch(() => {
-                      Alert.alert(t('personal.photoError'), t('personal.photoErrorMessage'));
-                    });
+                ]
+              : [
+                  {
+                    text: t('personal.photoSettings'),
+                    onPress: () => {
+                      void Linking.openSettings().catch(() => {
+                        Alert.alert(
+                          t('personal.photoError'),
+                          t('personal.photoErrorMessage'),
+                        );
+                      });
+                    },
                   },
-                },
-              ]),
-          { text: t('common.ok'), style: 'cancel' },
-        ]);
+                ]),
+            { text: t('common.ok'), style: 'cancel' },
+          ],
+        );
         return;
       }
     }
@@ -57,16 +75,18 @@ async function selectProfilePhoto(
     if (result.canceled || !result.assets[0]) return;
 
     const asset = result.assets[0];
+    const mimeType = asset.mimeType || 'image/jpeg';
+    const extension =
+      mimeType.split('/')[1]?.replace('jpeg', 'jpg') ??
+      asset.fileName?.split('.').pop() ??
+      'jpg';
+    const name = asset.fileName?.trim() || `profile-photo.${extension}`;
     let savedUri: string;
     if (Platform.OS === 'web') {
-      if (!asset.base64) throw new Error('The selected image could not be encoded.');
-      const mimeType = asset.mimeType || 'image/jpeg';
+      if (!asset.base64)
+        throw new Error('The selected image could not be encoded.');
       savedUri = `data:${mimeType};base64,${asset.base64}`;
     } else {
-      const extension =
-        asset.mimeType?.split('/')[1]?.replace('jpeg', 'jpg') ??
-        asset.fileName?.split('.').pop() ??
-        'jpg';
       const destination = new File(
         new Directory(Paths.document),
         `bassera-profile-photo-${Date.now()}.${extension}`,
@@ -75,10 +95,12 @@ async function selectProfilePhoto(
       savedUri = destination.uri;
     }
 
-    await onPhotoSelected(savedUri);
+    await onPhotoSelected({ uri: savedUri, name, mimeType, file: asset.file });
   } catch {
     if (Platform.OS === 'web') {
-      window.alert(`${t('personal.photoError')}\n${t('personal.photoErrorMessage')}`);
+      window.alert(
+        `${t('personal.photoError')}\n${t('personal.photoErrorMessage')}`,
+      );
     } else {
       Alert.alert(t('personal.photoError'), t('personal.photoErrorMessage'));
     }
@@ -87,7 +109,7 @@ async function selectProfilePhoto(
 
 export function showProfilePhotoOptions(
   t: Translate,
-  onPhotoSelected: (uri: string) => Promise<void> | void,
+  onPhotoSelected: (photo: SelectedPhoto) => Promise<void> | void,
 ) {
   const choose = (source: PhotoSource) => {
     void selectProfilePhoto(source, t, onPhotoSelected);

@@ -119,7 +119,7 @@ export function useMobileLogin() {
     if (!tokens) throw new Error("INVALID_SESSION");
     await queryClient.fetchQuery(consumerQueryOptions(tokens));
     // The auth guard also redirects once the profile loads; Home re-checks surveyPending.
-    router.replace(useAuthStore.getState().surveyPending ? "/onboarding" : "/(tabs)");
+    router.replace(useAuthStore.getState().surveyPending ? "/onboarding" : "/(tabs)/home");
   };
   const finishSession = async (raw: ConsumerTokens, expectedId?: string, newUser = false) => {
     const tokens = validateSession(raw);

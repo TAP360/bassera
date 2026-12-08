@@ -24,9 +24,6 @@ export interface LocalProfile {
   moneyAttitude?: QuestionnaireResult | null;
   subscription: SubscriptionTier;
   joinDate: string;
-  wellnessScore: number;
-  efiScore: number;
-  confidenceScore: number;
 }
 
 export interface LocalTransaction {
@@ -74,6 +71,22 @@ export interface PaymentMethod {
   createdAt: string;
 }
 
+export type NotificationKind = 'insight' | 'coach' | 'goal' | 'budget' | 'account' | 'subscription';
+
+/** A device-only notification; title/body are localization keys so they follow the app language. */
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  titleKey: string;
+  bodyKey: string;
+  /** Interpolation values for the title/body keys. */
+  params?: Record<string, string | number>;
+  createdAt: string;
+  read: boolean;
+  /** Screen to open when the notification is tapped. */
+  route?: string;
+}
+
 export interface AppData {
   hasOnboarded: boolean;
   profile: LocalProfile;
@@ -84,6 +97,7 @@ export interface AppData {
   paymentMethods: PaymentMethod[];
   streak: number;
   nudgesCount: number;
+  notifications: AppNotification[];
 }
 
 interface AppActions {
@@ -98,6 +112,8 @@ interface AppActions {
   addPaymentMethod: (method: Pick<PaymentMethod, 'kind' | 'label' | 'accountId' | 'provider' | 'last4'>) => void;
   removePaymentMethod: (id: string) => void;
   removeAccountPaymentMethods: (accountId: string) => void;
+  setNotificationRead: (id: string, read: boolean) => void;
+  markAllNotificationsRead: () => void;
   reset: () => void;
 }
 
@@ -107,9 +123,6 @@ const defaultProfile: LocalProfile = {
   personalityType: null,
   subscription: 'free',
   joinDate: 'Jan 2025',
-  wellnessScore: 72,
-  efiScore: 68,
-  confidenceScore: 75,
 };
 
 const defaultTransactions: LocalTransaction[] = [
@@ -127,6 +140,17 @@ const defaultGoals: LocalGoal[] = [
   { id: '4', title: 'Education', target: 50000, current: 12000, icon: 'book', deadline: 'Sep 2026', color: '#92278F' },
 ];
 
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+const defaultNotifications = (): AppNotification[] => [
+  { id: 'n1', kind: 'budget', titleKey: 'notifications.sample.budget.title', bodyKey: 'notifications.sample.budget.body', params: { percent: 80 }, createdAt: hoursAgo(0.5), read: false, route: '/insights' },
+  { id: 'n2', kind: 'coach', titleKey: 'notifications.sample.coach.title', bodyKey: 'notifications.sample.coach.body', createdAt: hoursAgo(3), read: false, route: '/coach' },
+  { id: 'n3', kind: 'goal', titleKey: 'notifications.sample.goal.title', bodyKey: 'notifications.sample.goal.body', params: { percent: 60 }, createdAt: hoursAgo(20), read: false, route: '/goals' },
+  { id: 'n4', kind: 'insight', titleKey: 'notifications.sample.insight.title', bodyKey: 'notifications.sample.insight.body', createdAt: hoursAgo(30), read: true, route: '/insights' },
+  { id: 'n5', kind: 'account', titleKey: 'notifications.sample.account.title', bodyKey: 'notifications.sample.account.body', createdAt: hoursAgo(72), read: true, route: '/linked-accounts' },
+  { id: 'n6', kind: 'subscription', titleKey: 'notifications.sample.subscription.title', bodyKey: 'notifications.sample.subscription.body', createdAt: hoursAgo(24 * 9), read: true, route: '/upgrade' },
+];
+
 const defaultData: AppData = {
   hasOnboarded: false,
   profile: defaultProfile,
@@ -137,6 +161,7 @@ const defaultData: AppData = {
   paymentMethods: [],
   streak: 12,
   nudgesCount: 3,
+  notifications: defaultNotifications(),
 };
 
 // Same key the former AppContext used, so existing device data is migrated in place.
@@ -163,6 +188,7 @@ function sanitize(saved: Partial<AppData> | undefined, current: AppData): AppDat
     goals: Array.isArray(saved.goals) ? saved.goals : current.goals,
     linkedAccounts: Array.isArray(saved.linkedAccounts) ? saved.linkedAccounts : [],
     paymentMethods: Array.isArray(saved.paymentMethods) ? saved.paymentMethods : [],
+    notifications: Array.isArray(saved.notifications) ? saved.notifications : current.notifications,
   };
 }
 
@@ -212,7 +238,13 @@ export const useAppStore = create<AppStore>()(
         set((state) => ({ paymentMethods: state.paymentMethods.filter((method) => method.id !== id) })),
       removeAccountPaymentMethods: (accountId) =>
         set((state) => ({ paymentMethods: state.paymentMethods.filter((method) => method.accountId !== accountId) })),
-      reset: () => set(defaultData),
+      setNotificationRead: (id, read) =>
+        set((state) => ({
+          notifications: state.notifications.map((n) => (n.id === id ? { ...n, read } : n)),
+        })),
+      markAllNotificationsRead: () =>
+        set((state) => ({ notifications: state.notifications.map((n) => (n.read ? n : { ...n, read: true })) })),
+      reset: () => set({ ...defaultData, notifications: defaultNotifications() }),
     }),
     {
       name: APP_STORAGE_KEY,
@@ -229,7 +261,8 @@ export const useAppStore = create<AppStore>()(
         paymentMethods,
         streak,
         nudgesCount,
-      }) => ({ hasOnboarded, profile, mood, transactions, goals, linkedAccounts, paymentMethods, streak, nudgesCount }),
+        notifications,
+      }) => ({ hasOnboarded, profile, mood, transactions, goals, linkedAccounts, paymentMethods, streak, nudgesCount, notifications }),
       migrate: (persisted) => persisted as AppData,
       merge: (persisted, current) => ({ ...current, ...sanitize(persisted as Partial<AppData>, current) }),
     },

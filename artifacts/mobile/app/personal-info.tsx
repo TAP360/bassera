@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -17,15 +18,31 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 
+import { CountryPicker } from '@/components/CountryPicker';
+import { OptionPicker } from '@/components/OptionPicker';
+import {
+  useCountries,
+  useUpdateCountry,
+  type Country,
+} from '@/hooks/useCountries';
 import { useColors } from '@/hooks/useColors';
 import { useLocalization } from '@/localization';
-import { showProfilePhotoOptions } from '@/utils/profilePhoto';
 import { useConsumerProfileUpdate } from '@/hooks/useConsumerProfileUpdate';
+import { useAvatar } from '@/hooks/useAvatar';
 import { useProfile } from '@/hooks/useProfile';
+import { useFinancialProfile } from '@/hooks/useFinancialProfile';
+import { useSavePreferences } from '@/hooks/usePreferences';
 import { authErrorMessage } from '@/utils/authErrors';
-import { getCountryOptions } from '@/utils/countries';
-import { useAppStore } from '@/stores/appStore';
-import { usePreferencesStore } from '@/stores/preferencesStore';
+import {
+  getCountryAlpha2,
+  getCountryName,
+  getCurrencyCountryCode,
+} from '@/utils/countries';
+import {
+  CURRENCIES,
+  usePreferencesStore,
+  type Preferences,
+} from '@/stores/preferencesStore';
 import { useAuthStore } from '@/stores/authStore';
 
 export default function PersonalInfoScreen() {
@@ -33,7 +50,8 @@ export default function PersonalInfoScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const { profile } = useProfile();
-  const updateLocalProfile = useAppStore((state) => state.updateLocalProfile);
+  const financialProfile = useFinancialProfile();
+  const avatar = useAvatar();
   const { t, isRTL, language } = useLocalization();
   const textAlign = isRTL ? 'right' : 'left';
   const profileUpdate = useConsumerProfileUpdate();
@@ -42,9 +60,24 @@ export default function PersonalInfoScreen() {
   const [name, setName] = useState(profile.name);
   const email = profile.email;
   const phone = useAuthStore((identity) => identity.phone) ?? '';
-  const countryCode = profile.demographics?.countryCode;
-  const country = getCountryOptions(language).find((option) => option.country === countryCode)?.name ?? '';
   const currency = usePreferencesStore((state) => state.currency);
+  const savePreferences = useSavePreferences();
+  const [currencyPickerVisible, setCurrencyPickerVisible] = useState(false);
+  const [countryPickerVisible, setCountryPickerVisible] = useState(false);
+  const countries = useCountries();
+  const updateCountry = useUpdateCountry();
+  // The PUT response is the newest truth until the refetched profiles catch up.
+  const [savedCountry, setSavedCountry] = useState<Country | null>(null);
+  const currentCountryCode =
+    savedCountry?.code ??
+    getCountryAlpha2(financialProfile.data?.country) ??
+    getCountryAlpha2(profile.demographics?.countryCode);
+  const country =
+    savedCountry?.name[language] ??
+    getCountryName(financialProfile.data?.country, language) ??
+    getCountryName(profile.demographics?.countryCode, language) ??
+    getCountryName(getCurrencyCountryCode(currency), language) ??
+    t('personal.countryUnavailable');
   const [changed, setChanged] = useState(false);
 
   const topPad = Platform.OS === 'web' ? insets.top + 67 : insets.top;
@@ -57,7 +90,10 @@ export default function PersonalInfoScreen() {
 
   const handleSave = async () => {
     if (!name.trim()) {
-      Alert.alert(t('personal.nameRequired'), t('personal.nameRequiredMessage'));
+      Alert.alert(
+        t('personal.nameRequired'),
+        t('personal.nameRequiredMessage'),
+      );
       return;
     }
     if (saving) return;
@@ -69,7 +105,9 @@ export default function PersonalInfoScreen() {
       if (Platform.OS === 'web') window.alert(message);
       else Alert.alert(t('personal.title'), message);
       return;
-    } finally { setSaving(false); }
+    } finally {
+      setSaving(false);
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setChanged(false);
     if (Platform.OS === 'web') {
@@ -82,12 +120,38 @@ export default function PersonalInfoScreen() {
     }
   };
 
-  const choosePhoto = () =>
-    showProfilePhotoOptions(t, (photoUri) => updateLocalProfile({ photoUri }));
+  const changeCurrency = async (next: Preferences['currency']) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      await savePreferences.save({ currency: next });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      const message = authErrorMessage(error, language);
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert(t('personal.currency'), message);
+    }
+  };
+
+  const changeCountry = async (next: Country) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const result = await updateCountry.mutateAsync(next.code);
+      setSavedCountry(result.country);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      const message = authErrorMessage(error, language);
+      if (Platform.OS === 'web') window.alert(message);
+      else Alert.alert(t('personal.countryTitle'), message);
+    }
+  };
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background, direction: isRTL ? 'rtl' : 'ltr' }}
+      style={{
+        flex: 1,
+        backgroundColor: colors.background,
+        direction: isRTL ? 'rtl' : 'ltr',
+      }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <LinearGradient
@@ -101,9 +165,15 @@ export default function PersonalInfoScreen() {
         ]}
       >
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
-          <Feather name={isRTL ? 'arrow-right' : 'arrow-left'} size={22} color="#FFFFFF" />
+          <Feather
+            name={isRTL ? 'arrow-right' : 'arrow-left'}
+            size={22}
+            color="#FFFFFF"
+          />
         </Pressable>
-        <Text style={[styles.headerTitle, { textAlign: 'center' }]}>{t('personal.title')}</Text>
+        <Text style={[styles.headerTitle, { textAlign: 'center' }]}>
+          {t('personal.title')}
+        </Text>
         <View style={{ width: 40 }} />
       </LinearGradient>
 
@@ -119,13 +189,21 @@ export default function PersonalInfoScreen() {
               colors={['#2E3192', '#92278F']}
               style={styles.avatarCircle}
             >
-              {profile.photoUri ? (
-                <Image source={{ uri: profile.photoUri }} style={styles.avatarPhoto} />
+              {avatar?.uri ? (
+                <Image
+                  source={{ uri: avatar.uri }}
+                  style={styles.avatarPhoto}
+                />
               ) : (
                 <Text style={styles.avatarLetter}>
                   {(name.trim() || '?')[0]?.toUpperCase()}
                 </Text>
               )}
+              {avatar?.isUploading ? (
+                <View style={styles.avatarBusy}>
+                  <ActivityIndicator color="#FFFFFF" />
+                </View>
+              ) : null}
             </LinearGradient>
           </View>
           <Pressable
@@ -134,7 +212,8 @@ export default function PersonalInfoScreen() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
             accessibilityRole="button"
-            onPress={choosePhoto}
+            disabled={avatar.isUploading}
+            onPress={avatar.choosePhoto}
           >
             <Feather name="camera" size={14} color={colors.foreground} />
             <Text style={[styles.editAvatarText, { color: colors.foreground }]}>
@@ -145,7 +224,14 @@ export default function PersonalInfoScreen() {
 
         <View style={[styles.section, { backgroundColor: colors.card }]}>
           <Text
-            style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign, letterSpacing: isRTL ? 0 : 0.8 }]}
+            style={[
+              styles.sectionLabel,
+              {
+                color: colors.mutedForeground,
+                textAlign,
+                letterSpacing: isRTL ? 0 : 0.8,
+              },
+            ]}
           >
             {t('personal.fullName')}
           </Text>
@@ -153,7 +239,12 @@ export default function PersonalInfoScreen() {
             testID="personal-name"
             style={[
               styles.input,
-              { color: colors.foreground, borderBottomColor: colors.border, textAlign, writingDirection: isRTL ? 'rtl' : 'ltr' },
+              {
+                color: colors.foreground,
+                borderBottomColor: colors.border,
+                textAlign,
+                writingDirection: isRTL ? 'rtl' : 'ltr',
+              },
             ]}
             value={name}
             onChangeText={handleChange(setName)}
@@ -165,14 +256,26 @@ export default function PersonalInfoScreen() {
 
         <View style={[styles.section, { backgroundColor: colors.card }]}>
           <Text
-            style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign, letterSpacing: isRTL ? 0 : 0.8 }]}
+            style={[
+              styles.sectionLabel,
+              {
+                color: colors.mutedForeground,
+                textAlign,
+                letterSpacing: isRTL ? 0 : 0.8,
+              },
+            ]}
           >
             {t('personal.email')}
           </Text>
           <TextInput
             style={[
               styles.input,
-              { color: colors.foreground, borderBottomColor: colors.border, textAlign: 'left', writingDirection: 'ltr' },
+              {
+                color: colors.foreground,
+                borderBottomColor: colors.border,
+                textAlign: 'left',
+                writingDirection: 'ltr',
+              },
             ]}
             value={email}
             editable={false}
@@ -186,14 +289,26 @@ export default function PersonalInfoScreen() {
 
         <View style={[styles.section, { backgroundColor: colors.card }]}>
           <Text
-            style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign, letterSpacing: isRTL ? 0 : 0.8 }]}
+            style={[
+              styles.sectionLabel,
+              {
+                color: colors.mutedForeground,
+                textAlign,
+                letterSpacing: isRTL ? 0 : 0.8,
+              },
+            ]}
           >
             {t('personal.phone')}
           </Text>
           <TextInput
             style={[
               styles.input,
-              { color: colors.foreground, borderBottomColor: colors.border, textAlign: 'left', writingDirection: 'ltr' },
+              {
+                color: colors.foreground,
+                borderBottomColor: colors.border,
+                textAlign: 'left',
+                writingDirection: 'ltr',
+              },
             ]}
             value={phone}
             editable={false}
@@ -211,6 +326,7 @@ export default function PersonalInfoScreen() {
             {t('personal.country')}
           </Text>
           <Pressable
+            testID="personal-country"
             style={[
               styles.input,
               styles.picker,
@@ -218,23 +334,63 @@ export default function PersonalInfoScreen() {
                 borderBottomColor: colors.border,
                 flexDirection: isRTL ? 'row-reverse' : 'row',
               },
+              updateCountry.isPending && { opacity: 0.6 },
             ]}
-            disabled
+            accessibilityRole="button"
+            accessibilityLabel={t('personal.countryTitle')}
+            disabled={updateCountry.isPending}
+            onPress={() => setCountryPickerVisible(true)}
           >
-            <Text style={[styles.pickerText, { color: colors.foreground, textAlign, flex: 1 }]}>
+            <Text
+              style={[
+                styles.pickerText,
+                { color: colors.foreground, textAlign, flex: 1 },
+              ]}
+            >
               {country}
             </Text>
-            <Feather
-              name="chevron-down"
-              size={16}
-              color={colors.mutedForeground}
-            />
+            {updateCountry.isPending ? (
+              <ActivityIndicator size="small" color={colors.mutedForeground} />
+            ) : (
+              <Feather
+                name="chevron-down"
+                size={16}
+                color={colors.mutedForeground}
+              />
+            )}
           </Pressable>
+          {financialProfile.isError &&
+            !financialProfile.isFinancialProfileMissing && (
+              <View style={styles.countryError}>
+                <Text
+                  accessibilityRole="alert"
+                  style={{ color: colors.destructive, textAlign }}
+                >
+                  {t('personal.countryLoadError')}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={financialProfile.isFetching}
+                  onPress={() => void financialProfile.refetch()}
+                >
+                  <Text style={{ color: colors.primary, textAlign }}>
+                    {t('common.retry')}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
         </View>
 
         <View style={[styles.section, { backgroundColor: colors.card }]}>
           <Text
-            style={[styles.sectionLabel, { color: colors.mutedForeground, textAlign, letterSpacing: isRTL ? 0 : 0.8 }]}
+            style={[
+              styles.sectionLabel,
+              {
+                color: colors.mutedForeground,
+                textAlign,
+                letterSpacing: isRTL ? 0 : 0.8,
+              },
+            ]}
           >
             {t('personal.currency')}
           </Text>
@@ -247,15 +403,15 @@ export default function PersonalInfoScreen() {
                 flexDirection: isRTL ? 'row-reverse' : 'row',
               },
             ]}
-            onPress={() =>
-              Alert.alert(
-                t('personal.currency'),
-                t('EGP — Egyptian Pound\nSAR — Saudi Riyal\nAED — UAE Dirham\nKWD — Kuwaiti Dinar'),
-                [{ text: t('common.ok') }],
-              )
-            }
+            accessibilityRole="button"
+            onPress={() => setCurrencyPickerVisible(true)}
           >
-            <Text style={[styles.pickerText, { color: colors.foreground, textAlign, flex: 1 }]}>
+            <Text
+              style={[
+                styles.pickerText,
+                { color: colors.foreground, textAlign, flex: 1 },
+              ]}
+            >
               {currency}
             </Text>
             <Feather
@@ -267,10 +423,10 @@ export default function PersonalInfoScreen() {
         </View>
 
         <Pressable
-            testID="personal-save"
-            style={[styles.saveBtn, (!changed || saving) && { opacity: 0.45 }]}
+          testID="personal-save"
+          style={[styles.saveBtn, (!changed || saving) && { opacity: 0.45 }]}
           onPress={handleSave}
-            disabled={!changed || saving}
+          disabled={!changed || saving}
         >
           <LinearGradient
             colors={['#2E3192', '#92278F', '#F37021']}
@@ -278,10 +434,34 @@ export default function PersonalInfoScreen() {
             end={{ x: 1, y: 0 }}
             style={styles.saveBtnGrad}
           >
-            <Text style={styles.saveBtnText}>{saving ? t('common.loading') : t('personal.save')}</Text>
+            <Text style={styles.saveBtnText}>
+              {saving ? t('common.loading') : t('personal.save')}
+            </Text>
           </LinearGradient>
         </Pressable>
       </ScrollView>
+      <OptionPicker
+        visible={currencyPickerVisible}
+        title={t('profile.currencyTitle')}
+        options={CURRENCIES.map((code) => ({
+          value: code,
+          label: code,
+          description: t(`currency.${code}`),
+        }))}
+        selected={currency}
+        onSelect={(next) => void changeCurrency(next)}
+        onClose={() => setCurrencyPickerVisible(false)}
+      />
+      <CountryPicker
+        visible={countryPickerVisible}
+        countries={countries.data}
+        isLoading={countries.isPending && countries.fetchStatus !== 'idle'}
+        isError={countries.isError}
+        onRetry={() => void countries.refetch()}
+        selected={currentCountryCode}
+        onSelect={(next) => void changeCountry(next)}
+        onClose={() => setCountryPickerVisible(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -318,6 +498,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarLetter: { fontSize: 40, fontFamily: 'Inter_700Bold', color: '#FFFFFF' },
+  avatarBusy: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(11,16,38,0.55)',
+  },
   avatarPhoto: { width: '100%', height: '100%', borderRadius: 44 },
   editAvatarBtn: {
     flexDirection: 'row',
@@ -353,6 +543,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   pickerText: { fontSize: 16, fontFamily: 'Inter_400Regular' },
+  countryError: { gap: 8, paddingVertical: 12 },
   saveBtn: { borderRadius: 16, overflow: 'hidden', marginTop: 8 },
   saveBtnGrad: { paddingVertical: 16, alignItems: 'center' },
   saveBtnText: {

@@ -20,8 +20,12 @@ export interface ProfileDetails extends LocalProfile {
   /** Server name, or a localized placeholder when the user has not set one. */
   name: string;
   email: string;
+  /** Relative path of the server-stored avatar, versioned so a new upload busts caches. */
+  avatarUrl?: string | null;
   language?: string;
   halalMode: boolean;
+  /** Server default is on, so only an explicit false turns nudges off. */
+  smartNudges: boolean;
   accountStatus?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -62,8 +66,10 @@ export function toProfileDetails(
     id: consumer?.id,
     name: consumer?.name?.trim() || (language === "ar" ? "عضو بصيرة" : "Bassera member"),
     email: consumer?.email ?? "",
+    avatarUrl: consumer?.avatarUrl ?? null,
     language: consumer?.language,
     halalMode: consumer?.halalMode === true,
+    smartNudges: consumer?.smartNudges !== false,
     accountStatus: consumer?.accountStatus,
     createdAt: consumer?.createdAt,
     updatedAt: consumer?.updatedAt,
@@ -99,24 +105,36 @@ export function useProfile() {
   return { ...query, profile };
 }
 
-/** Optimistically toggles halal mode, persisting it with PATCH /me. */
-export function useHalalModeToggle() {
+type ProfileFlag = "halalMode" | "smartNudges";
+
+/** Optimistically flips a boolean on the consumer profile, persisting it with PATCH /me. */
+function useProfileFlagToggle(flag: ProfileFlag) {
   const queryClient = useQueryClient();
   const profileUpdate = useConsumerProfileUpdate();
   const userId = useAuthStore((state) => state.tokens?.userId);
 
   return {
     isPending: profileUpdate.isPending,
-    setHalalMode: async (halalMode: boolean) => {
+    setValue: async (value: boolean) => {
       const key = consumerQueryKey(userId);
       const previous = queryClient.getQueryData<ConsumerProfile>(key);
-      if (previous) queryClient.setQueryData(key, { ...previous, halalMode });
+      if (previous) queryClient.setQueryData(key, { ...previous, [flag]: value });
       try {
-        await profileUpdate.update({ halalMode });
+        await profileUpdate.update({ [flag]: value });
       } catch (error) {
         if (previous) queryClient.setQueryData(key, previous);
         throw error;
       }
     },
   };
+}
+
+export function useHalalModeToggle() {
+  const { isPending, setValue } = useProfileFlagToggle("halalMode");
+  return { isPending, setHalalMode: setValue };
+}
+
+export function useSmartNudgesToggle() {
+  const { isPending, setValue } = useProfileFlagToggle("smartNudges");
+  return { isPending, setSmartNudges: setValue };
 }

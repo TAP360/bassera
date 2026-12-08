@@ -14,8 +14,14 @@ export interface ConsumerProfile {
   businessId?: string;
   /** @nullable */
   name?: string | null;
+  /**
+     * Relative path to the consumer avatar image, with a cache-busting version query.
+     * @nullable
+     */
+  avatarUrl?: string | null;
   language?: string;
   halalMode?: boolean;
+  smartNudges?: boolean;
   /** @nullable */
   preferences?: string | null;
   accountStatus?: string;

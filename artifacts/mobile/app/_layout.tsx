@@ -42,6 +42,7 @@ function RootLayoutNav() {
         <Stack.Screen name="login" options={{ headerShown: false }} />
       </Stack.Protected>
       <Stack.Protected guard={isAuthenticated}>
+      <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
         name="onboarding"
@@ -63,6 +64,9 @@ function RootLayoutNav() {
       <Stack.Screen name="add-linked-account" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="payment-methods" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="add-payment-method" options={{ headerShown: false, animation: 'slide_from_right' }} />
+      <Stack.Screen name="help-center" options={{ headerShown: false, animation: 'slide_from_right' }} />
+      <Stack.Screen name="notifications" options={{ headerShown: false, animation: 'slide_from_right' }} />
+      <Stack.Screen name="transactions" options={{ headerShown: false, animation: 'slide_from_right' }} />
       </Stack.Protected>
     </Stack>
     </BiometricLock>

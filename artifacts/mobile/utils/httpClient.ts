@@ -13,12 +13,12 @@ export const HTTP_BASE_URL = 'https://nero.tap-360.com';
 
 export const httpClient = axios.create({
   baseURL: HTTP_BASE_URL,
-  timeout: 30_000,
+  timeout: 480_000,
 });
 // Isolated client avoids recursively intercepting the refresh request itself.
 export const refreshClient = axios.create({
   baseURL: HTTP_BASE_URL,
-  timeout: 30_000,
+  timeout: 480_000,
 });
 let rotation: Promise<void> | undefined;
 const requestStartTimes = new WeakMap<object, number>();
@@ -100,7 +100,6 @@ function reportApiResult(
   };
 
   if (error && typeof __DEV__ !== 'undefined' && __DEV__) {
-    console.log('[API ERROR]', details);
   }
   reportApiRequest(details);
 }
@@ -145,7 +144,8 @@ function isPublicAuth(url?: string) {
     path === '/v1/identity/auth/refresh'
   );
 }
-async function refreshSession(): Promise<void> {
+/** Rotates the access token now, e.g. to pick up a changed plan claim. */
+export async function refreshSession(): Promise<void> {
   if (!rotation) {
     const previous = useAuthStore.getState().tokens;
     if (!previous) throw new Error('INVALID_SESSION');
@@ -195,7 +195,10 @@ async function refreshSession(): Promise<void> {
 export async function revokeSession(): Promise<void> {
   if (rotation) await rotation.catch(() => undefined);
   // An expired access token is rejected, so rotate first; the body must carry the current refresh token.
-  if (useAuthStore.getState().tokens && useAuthStore.getState().expiresAt <= Date.now() + 30_000) {
+  if (
+    useAuthStore.getState().tokens &&
+    useAuthStore.getState().expiresAt <= Date.now() + 30_000
+  ) {
     await refreshSession().catch(() => undefined);
   }
   const tokens = useAuthStore.getState().tokens;
