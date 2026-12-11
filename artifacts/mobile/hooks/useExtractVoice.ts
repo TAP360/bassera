@@ -80,7 +80,7 @@ export function describeRecording(
 }
 
 /** React Native sends a file descriptor; the web build has to read the blob first. */
-async function buildUpload(
+export async function buildUpload(
   recording: VoiceRecording,
   name: string,
 ): Promise<Blob | { uri: string; name: string; type: string }> {

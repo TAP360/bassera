@@ -4,6 +4,7 @@ import {
   useFocusEffect,
   useIsFocused,
   useLocalSearchParams,
+  useRouter,
 } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -215,6 +216,11 @@ function TypingBubble({ hint }: { hint?: string }) {
 export default function CoachScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const openVoice = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push('/coach-voice');
+  };
   const { forecastQuestion, forecastRequest } = useLocalSearchParams<{
     forecastQuestion?: string;
     forecastRequest?: string;
@@ -407,11 +413,17 @@ export default function CoachScreen() {
               {t('coach.online')} · {messagesLeft}
             </Text>
           </View>
-          <Feather
-            name="more-horizontal"
-            size={22}
-            color="rgba(255,255,255,0.6)"
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('coach.talk')}
+            testID="coach-open-voice"
+            onPress={openVoice}
+            hitSlop={8}
+            style={({ pressed }) => [styles.voiceHeaderBtn, pressed && styles.pressed]}
+          >
+            <Feather name="headphones" size={16} color="#FFFFFF" />
+            <Text style={styles.voiceHeaderText}>{t('coachVoice.talk')}</Text>
+          </Pressable>
         </View>
       </LinearGradient>
 
@@ -606,6 +618,21 @@ export default function CoachScreen() {
             returnKeyType="send"
             onSubmitEditing={() => void submit(input)}
           />
+          {!input.trim() && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('coach.talk')}
+              testID="coach-input-voice"
+              style={({ pressed }) => [
+                styles.micBtn,
+                { backgroundColor: colors.secondary },
+                pressed && styles.pressed,
+              ]}
+              onPress={openVoice}
+            >
+              <Feather name="mic" size={20} color={colors.indigo} />
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             style={({ pressed }) => pressed && styles.pressed}
@@ -764,6 +791,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnDisabled: { opacity: 0.4 },
+  micBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  voiceHeaderText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: '#FFFFFF',
+  },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
   typingDot: { width: 6, height: 6, borderRadius: 3 },

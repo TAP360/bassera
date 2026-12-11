@@ -1,15 +1,18 @@
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { SymbolView } from 'expo-symbols';
+import { useEffect } from 'react';
 import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
 import { useColors, useResolvedColorScheme } from '@/hooks/useColors';
 import { useLocalization } from '@/localization';
+import { useAuthStore } from '@/stores/authStore';
+import { consumeMpinOffer } from '@/stores/mpinStore';
 
 export const unstable_settings = {
   initialRouteName: 'home',
@@ -178,7 +181,20 @@ function ClassicTabLayout() {
   );
 }
 
+/** After a fresh sign-in (and the onboarding survey), offers once to set up an MPIN. */
+function useMpinOffer() {
+  const router = useRouter();
+  const surveyPending = useAuthStore((state) => state.surveyPending);
+  useEffect(() => {
+    if (surveyPending || !consumeMpinOffer()) return;
+    // Let the tabs finish their first transition before presenting the setup screen.
+    const timer = setTimeout(() => router.push({ pathname: '/mpin-setup', params: { mode: 'create', offer: '1' } }), 600);
+    return () => clearTimeout(timer);
+  }, [surveyPending, router]);
+}
+
 export default function TabLayout() {
+  useMpinOffer();
   if (isLiquidGlassAvailable()) {
     return <NativeTabLayout />;
   }

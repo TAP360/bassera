@@ -61,15 +61,23 @@
         {
           "cameraPermission": "Allow Bassera to use your camera to scan receipts.",
           "photosPermission": "Allow Bassera to access your photos to scan receipts.",
-          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses."
+          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses and talk to your coach."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses.",
+          "microphonePermission": "Allow Bassera to use your microphone to record voice expenses and talk to your coach.",
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
         }
       ]
     ],

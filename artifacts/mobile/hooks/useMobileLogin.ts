@@ -13,6 +13,7 @@ import { getCountryCallingCode } from "libphonenumber-js/min";
 import { useLocalization } from "@/localization";
 import { getRequestLanguage } from "@/localization/preferences";
 import { useAuthStore, validateSession } from "@/stores/authStore";
+import { requestMpinOffer } from "@/stores/mpinStore";
 import { consumerQueryOptions, IDENTITY_QUERY_ROOT, logoutSession, useConsumerSession } from "./useConsumerSession";
 import { authErrorMessage, getAuthErrorCode } from "@/utils/authErrors";
 import { isCallingCode, normalizeDigits, splitInternationalInput, type CountryCode } from "@/utils/countries";
@@ -128,6 +129,7 @@ export function useMobileLogin() {
     await queryClient.cancelQueries({ queryKey: IDENTITY_QUERY_ROOT });
     queryClient.removeQueries({ queryKey: IDENTITY_QUERY_ROOT });
     await useAuthStore.getState().saveSession(tokens, verifiedPhone ?? undefined, newUser);
+    requestMpinOffer();
     await loadProfile();
   };
   const acceptLogin = async (result: OtpVerificationResult) => {

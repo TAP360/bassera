@@ -30,6 +30,8 @@ import {
   useSmartNudgesToggle,
 } from '@/hooks/useProfile';
 import { useSignOut } from '@/hooks/useSignOut';
+import { useDeleteAccount } from '@/hooks/useDeleteAccount';
+import { featureFlags } from '@/constants/featureFlags';
 import {
   localizedText,
   planColor,
@@ -48,6 +50,7 @@ import {
   isBiometricAvailable,
 } from '@/utils/biometrics';
 import { localize } from '@/utils/questionnaireScoring';
+import { isMpinSupported, useMpinStore } from '@/stores/mpinStore';
 
 const personalityColors: Record<string, string> = {
   'Money Vigilance': '#2E3192',
@@ -87,11 +90,14 @@ export default function ProfileScreen() {
   const { language, t, isRTL } = useLocalization();
   const textAlign = isRTL ? 'right' : 'left';
   const signOut = useSignOut();
+  const mpinEnabled = useMpinStore((state) => state.enabled);
   const displayName = profile.name;
   const [picker, setPicker] = useState<
     'currency' | 'theme' | 'language' | null
   >(null);
   const [signingOut, setSigningOut] = useState(false);
+  const deleteAccount = useDeleteAccount();
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const router = useRouter();
   useFocusEffect(
     useCallback(() => {
@@ -114,8 +120,8 @@ export default function ProfileScreen() {
   const pColor =
     personalityColors[profile.personalityType ?? 'Money Vigilance'] ??
     '#2E3192';
-  const subscription = useSubscription();
-  const planCatalog = usePlanCatalog();
+  const subscription = useSubscription(featureFlags.plans);
+  const planCatalog = usePlanCatalog(featureFlags.plans);
   const statusQuery = useAccountStatus();
   const currentPlan = subscription.data?.plan;
   const planCode =
@@ -215,6 +221,39 @@ export default function ProfileScreen() {
       setSigningOut(false);
     }
   };
+  const performDeleteAccount = async () => {
+    if (deletingAccount || signingOut) return;
+    setDeletingAccount(true);
+    try {
+      await deleteAccount();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.replace('/login');
+    } catch (error) {
+      showError(t('profile.deleteAccount'), error);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+  const confirmDeleteAccount = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    if (Platform.OS === 'web') {
+      if (window.confirm(t('profile.deleteAccountQuestion')))
+        void performDeleteAccount();
+      return;
+    }
+    Alert.alert(
+      t('profile.deleteAccount'),
+      t('profile.deleteAccountQuestion'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('profile.deleteAccountConfirm'),
+          style: 'destructive',
+          onPress: () => void performDeleteAccount(),
+        },
+      ],
+    );
+  };
 
   const settingsSections: { title: string; items: SettingsItem[] }[] = [
     {
@@ -312,19 +351,39 @@ export default function ProfileScreen() {
     {
       title: t('profile.security'),
       items: [
-        {
-          icon: 'lock',
-          label: t('profile.changePasscode'),
-          arrow: true,
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            Alert.alert(
-              t('profile.changePasscode'),
-              t('profile.passcodeMessage'),
-              [{ text: t('common.ok') }],
-            );
-          },
-        },
+        ...(isMpinSupported()
+          ? [
+              {
+                icon: 'hash',
+                label: t('profile.mpin'),
+                toggle: true,
+                value: mpinEnabled,
+                onToggle: (value: boolean) => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  router.push({
+                    pathname: '/mpin-setup',
+                    params: { mode: value ? 'create' : 'disable' },
+                  });
+                },
+              },
+              ...(mpinEnabled
+                ? [
+                    {
+                      icon: 'lock',
+                      label: t('profile.changeMpin'),
+                      arrow: true,
+                      onPress: () => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        router.push({
+                          pathname: '/mpin-setup',
+                          params: { mode: 'change' },
+                        });
+                      },
+                    },
+                  ]
+                : []),
+            ]
+          : []),
         ...(Platform.OS === 'web'
           ? []
           : [
@@ -450,20 +509,22 @@ export default function ProfileScreen() {
             </Text>
           ) : null}
           <View style={styles.headerBadges}>
-            <View
-              style={[
-                styles.subBadge,
-                {
-                  backgroundColor: subInfo.color + '30',
-                  borderColor: subInfo.color + '60',
-                },
-              ]}
-            >
-              <Feather name="star" size={12} color={subInfo.color} />
-              <Text style={[styles.subBadgeText, { color: subInfo.color }]}>
-                {subInfo.label}
-              </Text>
-            </View>
+            {featureFlags.plans && (
+              <View
+                style={[
+                  styles.subBadge,
+                  {
+                    backgroundColor: subInfo.color + '30',
+                    borderColor: subInfo.color + '60',
+                  },
+                ]}
+              >
+                <Feather name="star" size={12} color={subInfo.color} />
+                <Text style={[styles.subBadgeText, { color: subInfo.color }]}>
+                  {subInfo.label}
+                </Text>
+              </View>
+            )}
             <Text style={[styles.joinText, { textAlign: 'center' }]}>
               {t('profile.memberSince', { date: memberSince })}
             </Text>
@@ -527,6 +588,7 @@ export default function ProfileScreen() {
             </View>
           )}
 
+          {featureFlags.plans && (
           <View
             style={[styles.subscriptionCard, { backgroundColor: colors.card }]}
           >
@@ -631,6 +693,7 @@ export default function ProfileScreen() {
               </View>
             )}
           </View>
+          )}
 
           {settingsSections.map((section) => (
             <View key={section.title} style={styles.settingsSection}>
@@ -757,6 +820,31 @@ export default function ProfileScreen() {
               <Text style={styles.signOutText}>{t('profile.signOut')}</Text>
             </View>
           </Pressable>
+          {featureFlags.accountDeletion && (
+            <Pressable
+              style={[
+                styles.deleteAccountBtn,
+                (deletingAccount || signingOut) && { opacity: 0.6 },
+              ]}
+              testID="delete-account"
+              disabled={deletingAccount || signingOut}
+              accessibilityRole="button"
+              accessibilityState={{
+                busy: deletingAccount,
+                disabled: deletingAccount || signingOut,
+              }}
+              onPress={confirmDeleteAccount}
+            >
+              {deletingAccount ? (
+                <ActivityIndicator size="small" color="#EF4444" />
+              ) : (
+                <Feather name="trash-2" size={16} color="#EF4444" />
+              )}
+              <Text style={styles.deleteAccountText}>
+                {t('profile.deleteAccount')}
+              </Text>
+            </Pressable>
+          )}
           <Text style={[styles.version, { color: colors.mutedForeground }]}>
             Bassera بصيرة v{Constants.expoConfig?.version}
           </Text>
@@ -992,6 +1080,18 @@ const styles = StyleSheet.create({
   },
   signOutText: {
     fontSize: 15,
+    fontFamily: 'Inter_500Medium',
+    color: '#EF4444',
+  },
+  deleteAccountBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+  },
+  deleteAccountText: {
+    fontSize: 14,
     fontFamily: 'Inter_500Medium',
     color: '#EF4444',
   },

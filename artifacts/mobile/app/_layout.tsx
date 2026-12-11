@@ -21,6 +21,7 @@ import { BiometricLock } from '@/components/BiometricLock';
 import { LocalizationProvider, useLocalization } from '@/localization';
 import { hydrateAppStore } from '@/stores/appStore';
 import { ensureAuthHydrated } from '@/stores/authStore';
+import { hydrateMpinStore } from '@/stores/mpinStore';
 import { hydratePreferencesStore } from '@/stores/preferencesStore';
 import { useConsumerSession } from '@/hooks/useConsumerSession';
 import { usePreferenceSync } from '@/hooks/usePreferences';
@@ -67,6 +68,8 @@ function RootLayoutNav() {
       <Stack.Screen name="help-center" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="notifications" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="transactions" options={{ headerShown: false, animation: 'slide_from_right' }} />
+      <Stack.Screen name="coach-voice" options={{ headerShown: false, animation: 'slide_from_bottom' }} />
+      <Stack.Screen name="mpin-setup" options={{ headerShown: false, animation: 'slide_from_bottom', gestureEnabled: false }} />
       </Stack.Protected>
     </Stack>
     </BiometricLock>
@@ -82,7 +85,7 @@ function SessionBootstrap() {
   useEffect(() => {
     let mounted = true;
     setError(null);
-    Promise.all([ensureAuthHydrated(), hydrateAppStore(), hydratePreferencesStore()]).then(
+    Promise.all([ensureAuthHydrated(), hydrateAppStore(), hydratePreferencesStore(), hydrateMpinStore()]).then(
       () => { if (mounted) setReady(true); },
       (failure) => { if (mounted) setError(failure); },
     );

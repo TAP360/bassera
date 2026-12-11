@@ -233,6 +233,23 @@ export function useFinTalkChat(enabled = true) {
     [queryClient, userId, canSend, mutateAsync],
   );
 
+  /** Like `send`, but resolves to the coach's reply text, or null if none came. */
+  const ask = useCallback(
+    async (text: string) => {
+      const message = text.trim();
+      const alreadySending =
+        queryClient.isMutating({ mutationKey: finTalkKeys.send(userId) }) > 0;
+      if (!message || !canSend || alreadySending) return null;
+      try {
+        const reply = await mutateAsync(message);
+        return reply.response;
+      } catch {
+        return null;
+      }
+    },
+    [queryClient, userId, canSend, mutateAsync],
+  );
+
   /** Adds messages the chat API never sees, placed after the current history. */
   const addLocalMessages = useCallback(
     (items: NewLocalMessage[]) => {
@@ -283,6 +300,7 @@ export function useFinTalkChat(enabled = true) {
     sendFailed: sendMutation.isError,
     canSend,
     send,
+    ask,
     addLocalMessages,
     refresh,
   };
